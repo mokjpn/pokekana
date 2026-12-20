@@ -2,7 +2,7 @@
 
 ## 自作部分
 
-Android アプリ、PB2.BAS、AI2.BAS、転送ツール、テスト、説明書の自作部分は [MIT License](LICENSE) で提供します。著作権表示と許諾文を残してください。再配布時は以下の外部ライブラリの条件も個別に確認してください。
+Android アプリ、PB2.BAS、AI2.BAS、E5.BAS、転送ツール、テスト、説明書の自作部分は [MIT License](LICENSE) で提供します。著作権表示と許諾文を残してください。再配布時は以下の外部ライブラリの条件も個別に確認してください。
 
 ## 依存関係
 
@@ -22,4 +22,4 @@ Android アプリ、PB2.BAS、AI2.BAS、転送ツール、テスト、説明書�
 - OpenAI 公式 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) ・ [認証](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) ・ [モデルと推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) ・ [制限事項](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 - Android 公式 [USB ホスト](https://developer.android.com/develop/connectivity/usb/host) ・ [Android Keystore](https://developer.android.com/privacy-and-security/keystore)
 
-CASIO、各機種名、Android、OpenAI、ChatGPT その他の製品名は各権利者に帰属します。対応機種や外部サービスの説明のために記載しています。このプロジェクトは各社と提携していません。
+CASIO、SHARP、各機種名、Android、OpenAI、ChatGPT その他の製品名は各権利者に帰属します。対応機種や外部サービスの説明のために記載しています。このプロジェクトは各社と提携していません。

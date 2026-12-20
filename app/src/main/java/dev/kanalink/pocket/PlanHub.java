@@ -3,6 +3,7 @@ package dev.kanalink.pocket;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import dev.kanalink.pocket.core.Source;
 import android.os.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -109,6 +110,12 @@ final class PlanHub {
     }
     static boolean browser(MainActivity activity,String address){
         if(!address.startsWith(AUTH+"?")&&!USAGE.equals(address))return false;
+        return launch(activity,address);
+    }
+    static boolean source(MainActivity activity,Source source){
+        return launch(activity,source.url);
+    }
+    private static boolean launch(MainActivity activity,String address){
         try{
             Intent open=new Intent(Intent.ACTION_VIEW,Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE);
             PackageManager pm=activity.getPackageManager();

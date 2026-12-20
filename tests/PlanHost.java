@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.*;
 import org.json.*;
 import static dev.kanalink.pocket.PlanTest.*;
 
-/** Pipes exercise the production PB2 and AI2 protocol and completion path. Only the TLS connection is a fixture. */
+/** Pipes exercise the production PB2, AI2 and E5 protocol and completion path. Only the TLS connection is a fixture. */
 public final class PlanHost {
     static final class Console implements Pump.Port,Pump.Clock {
         long now;
@@ -67,17 +67,19 @@ public final class PlanHost {
         Book book=Book.create(Book.newId(),"PB2",data->{},()->{});
         Console port=new Console();
         AtomicInteger calls=new AtomicInteger(),reports=new AtomicInteger();
+        boolean web=mode.equals("WEB");
         boolean multi=mode.equals("HISTORY");
         DirectClient relay=new DirectClient((net,w)->{
             int number=calls.incrementAndGet();
-            JSONObject body=PlanStream.question("MODEL",w,multi);
+            JSONObject body=PlanStream.question("MODEL",w,multi,web);
             int n=multi&&number==2?3:1;
             check(body.getJSONArray("input").length()==n);
             check(body.getJSONArray("input").getJSONObject(n-1).getString("content").equals(number==1?"ハルノ ハナハ":"ガパ"));
             check(!body.getBoolean("store")&&body.getBoolean("stream"));
+            if(web)return net.respond("dummy",body);
             if(mode.equals("SLOW"))check(port.waiting.await(6,TimeUnit.SECONDS));
             String text=number==2?"ガパ。":"ハルノ ハナハ サクラ デス。";
-            if(mode.equals("PAGES"))text=repeat("ア",127)+"ガパ。";
+            if(mode.equals("PAGES"))text=repeat("ア",Boolean.getBoolean("terminal.e5")?159:127)+"ガパ。";
             String response=delta("ハルノ")+(mode.equals("INCOMPLETE")?"":complete(text));
             boolean compact=mode.equals("NO_HEADER");
             String stream=compact?delta(text)+data(new JSONObject().put("type","response.completed")
@@ -87,12 +89,15 @@ public final class PlanHost {
                 return new Local(url,200,compact?null:"text/event-stream",stream);
             });
             return demo.respond("dummy",body);
-        },"Offline",multi?5:1,multi,message->reports.incrementAndGet());
+        },"Offline",multi?5:1,multi?4:0,web,message->reports.incrementAndGet(),System::nanoTime,
+             ()->new PlanNet(url->new Local(url,200,null,SearchTest.verified())));
         try {
-            Protocol protocol=new Protocol(Profile.preset(Boolean.getBoolean("terminal.ai2") ? Profile.OM53B : Profile.PB1000),book,true,Book.Mode.RELAY,relay,null);
-            new Pump(protocol,port,(a,b,c,d)->{},Wire.End.CRLF,Pump.AUTO).run(port);
+            int model=Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
+            Protocol protocol=new Protocol(Profile.preset(model),book,true,Book.Mode.RELAY,relay,null);
+            new Pump(protocol,port,(a,b,c,d)->{},Wire.End.CRLF,model==Profile.E500?300:Pump.AUTO).run(port);
             check(book.size()==(multi?2:1)&&!book.waiting());
             check(calls.get()==book.size());
+            if(web)check(book.at(0).sources.size()==1 && relay.receipt().contains("Web"));
             check(reports.get()==(mode.equals("INCOMPLETE")?1:0));
             System.err.println("turns="+book.size());
         }finally{relay.close();}

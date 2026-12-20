@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit;
 /** A conversation is a private transactional snapshot. No remote or USB supplied filenames. */
 public final class Book {
     public static final int LIMIT=128, MAX_BYTES=1_800_000, PHONE_LIMIT=512, ANSWER_LIMIT=2048;
-    private static final int MAGIC=0x4B4C0101;
+    private static final int MAGIC=0x4B4C0101, WITH_LINKS=0x4B4C0102;
     private static final SecureRandom RANDOM=new SecureRandom();
     public static final String DEMO =
             "ポケコン カラ コンニチハ!\n" +
@@ -27,10 +27,14 @@ public final class Book {
     public enum Mode { ECHO, DEMO, RELAY, MANUAL }
     public enum State { PENDING, DONE, FAILED, CANCELLED }
     public interface Save { void write(byte[] data) throws IOException; }
-    public interface Completion { void finish(String answer); }
+    public interface Completion {
+        void finish(String answer);
+        default void finish(String answer,List<Source> sources) { finish(answer); }
+    }
     public interface Relay {
         default boolean available() { return true; }
         default long holdMillis() {return 0;}
+        default int historyLimit() { return 4; }
         void start(Work work, Completion callback);
     }
     public interface Observer { void changed(); }
@@ -41,8 +45,14 @@ public final class Book {
         public final Mode mode;
         public final State state;
         public final long time;
+        public final List<Source> sources;
         private Turn(String ticket,String question,String answer,boolean usb,Mode mode,State state,long time) {
+            this(ticket,question,answer,usb,mode,state,time,Collections.emptyList());
+        }
+        private Turn(String ticket,String question,String answer,boolean usb,Mode mode,State state,long time,List<Source> links) {
             this.ticket=ticket; this.question=question; this.answer=answer; this.usb=usb; this.mode=mode; this.state=state; this.time=time;
+            if (!links.isEmpty() && (mode!=Mode.RELAY || state!=State.DONE)) throw new IllegalArgumentException("sources");
+            sources=Source.checked(links,answer);
         }
         public String display() {
             if (state==State.PENDING&&mode==Mode.MANUAL) return usb?"スマホ デ ヘンジ ヲ イレテネ。\nホゾン シタラ 5 デ カクニン。":
@@ -58,11 +68,11 @@ public final class Book {
     public static final class Work {
         public final String id, question;
         public final List<Turn> history;
-        Work(String sessionId, Turn request, List<Turn> turns) {
+        Work(String sessionId, Turn request, List<Turn> turns,int historyLimit) {
             id=sessionId+request.ticket;
             question=request.question;
             ArrayList<Turn> h=new ArrayList<>();
-            for(int i=turns.size()-1; i>=0 && h.size()<4; i--) {
+            for(int i=turns.size()-1; i>=0 && h.size()<Math.min(100,historyLimit); i--) {
                 Turn t=turns.get(i);
                 if (t.mode==Mode.RELAY && t.state==State.DONE && t.usb==request.usb) h.add(0,t);
             }
@@ -107,12 +117,18 @@ public final class Book {
     private void commit(List<Turn> list,String local,String usb) throws IOException {
         ByteArrayOutputStream buffer=new ByteArrayOutputStream();
         try(DataOutputStream out=new DataOutputStream(buffer)) {
-            out.writeInt(MAGIC); out.writeUTF(id); out.writeUTF(name);
+            boolean links=false;
+            for(Turn t:list) if(!t.sources.isEmpty()) {links=true;break;}
+            out.writeInt(links?WITH_LINKS:MAGIC); out.writeUTF(id); out.writeUTF(name);
             out.writeUTF(local); out.writeUTF(usb); out.writeInt(list.size());
             for(Turn t:list) {
                 out.writeUTF(t.ticket); out.writeBoolean(t.usb);
                 out.writeUTF(t.mode.name()); out.writeUTF(t.state.name()); out.writeLong(t.time);
                 out.writeUTF(t.question); out.writeUTF(t.answer);
+                if (links) {
+                    out.writeByte(t.sources.size());
+                    for(Source s:t.sources)out.writeUTF(s.url);
+                }
             }
         }
         if (buffer.size()>MAX_BYTES) throw new IOException("snapshot size");
@@ -124,7 +140,8 @@ public final class Book {
     public static Book restore(String expected,byte[] data,Save save,Observer observer) throws IOException {
         if(data.length>MAX_BYTES) throw new IOException("size");
         try(DataInputStream in=new DataInputStream(new ByteArrayInputStream(data))) {
-            if (in.readInt()!=MAGIC || !in.readUTF().equals(expected)) throw new IOException("header");
+            int version=in.readInt();
+            if ((version!=MAGIC && version!=WITH_LINKS) || !in.readUTF().equals(expected)) throw new IOException("header");
             Book b=new Book(expected,in.readUTF(),save,observer);
             b.nextLocal=in.readUTF(); b.nextUsb=in.readUTF();
             int count=in.readInt();
@@ -144,7 +161,11 @@ public final class Book {
                     throw new IOException("record");
                 if(state==State.PENDING&&mode!=Mode.MANUAL)state=State.FAILED;
                 if(state==State.PENDING&&i!=count-1)throw new IOException("pending");
-                b.turns.add(new Turn(ticket,question,answer,usb,mode,state,time));
+                int links=version==WITH_LINKS?in.readUnsignedByte():0;
+                if(links>Source.MAX_COUNT)throw new IOException("sources");
+                List<Source> sources=new ArrayList<>();
+                for(int j=0;j<links;j++)sources.add(new Source(in.readUTF()));
+                b.turns.add(new Turn(ticket,question,answer,usb,mode,state,time,sources));
             }
             if (in.read()!=-1) throw new IOException("tail");
             return b;
@@ -229,8 +250,11 @@ public final class Book {
         catch(IOException e) { throw new Problem("07","保存できません。送信を中止しました"); }
         observer.changed();
         if(remote) {
-            try { relay.start(new Work(id,t,updated),answer->complete(t,answer)); }
-            catch(RuntimeException error) { complete(t,null); }
+            try { relay.start(new Work(id,t,updated,relay.historyLimit()),new Completion(){
+                @Override public void finish(String answer){complete(t,answer,Collections.emptyList());}
+                @Override public void finish(String answer,List<Source> sources){complete(t,answer,sources);}
+            }); }
+            catch(RuntimeException error) { complete(t,null,Collections.emptyList()); }
         }
         return find(ticket);
     }
@@ -266,12 +290,16 @@ public final class Book {
         return t;
     }
 
-    private synchronized void complete(Turn t,String raw) {
+    private synchronized void complete(Turn t,String raw,List<Source> links) {
         int i=turns.indexOf(t);
         if(i<0 || t.state!=State.PENDING) return;
         String answer=checkedAnswer(raw);
         List<Turn> updated=new ArrayList<>(turns);
-        updated.set(i,new Turn(t.ticket,t.question,answer,t.usb,t.mode,answer.isEmpty()?State.FAILED:State.DONE,t.time));
+        Turn result=null;
+        if(!answer.isEmpty())try {
+            result=new Turn(t.ticket,t.question,answer,t.usb,t.mode,State.DONE,t.time,links);
+        }catch(IllegalArgumentException invalid){ /* Never detach a web result from its sources. */ }
+        updated.set(i,result==null?new Turn(t.ticket,t.question,"",t.usb,t.mode,State.FAILED,t.time):result);
         try { commit(updated,nextLocal,nextUsb); }
         catch(IOException e) {
             // Reservation is already durable. A restart sees FAILED; never pay for a retry.

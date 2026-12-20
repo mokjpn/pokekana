@@ -1,6 +1,9 @@
 package dev.kanalink.pocket;
 
 import dev.kanalink.pocket.core.Book;
+import java.util.Collections;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -11,9 +14,13 @@ final class DirectClient implements Book.Relay {
     private final Generator generator;
     private final Consumer<String> report;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private final long expires=System.nanoTime()+TimeUnit.MINUTES.toNanos(15);
+    private static final long IDLE=TimeUnit.MINUTES.toNanos(15);
+    private final LongSupplier clock;
+    private final Supplier<PlanNet> network;
+    private long lastUse;
     final String label;
-    final boolean history;
+    final int history;
+    final boolean web;
     private int count;
     private volatile boolean closed;
     private volatile String receipt="";
@@ -21,31 +28,41 @@ final class DirectClient implements Book.Relay {
     private PlanNet active;
     private Runnable abort;
 
-    DirectClient(PlanAccount account,Plan.Model model,int budget,boolean history,Consumer<String> report) {
-        this((net,work)->net.respond(account.bearer(net),PlanStream.question(model.slug,work,history)),
-                model.label,budget,history,report);
+    DirectClient(PlanAccount account,Plan.Model model,int budget,int history,boolean web,Consumer<String> report) {
+        this((net,work)->net.respond(account.bearer(net),PlanStream.question(model.slug,work,history>0,web)),
+                model.label,budget,history,web,report,System::nanoTime);
     }
     DirectClient(Generator g,String name,int budget,boolean h,Consumer<String> listener) {
-        if(budget!=1&&budget!=5&&budget!=10)throw new IllegalArgumentException("limit");
-        count=budget;label=name;history=h;generator=g;report=listener;
+        this(g,name,budget,h?4:0,false,listener,System::nanoTime);
     }
+    DirectClient(Generator g,String name,int budget,int h,boolean web,Consumer<String> listener,LongSupplier clock) {
+        this(g,name,budget,h,web,listener,clock,PlanNet::new);
+    }
+    DirectClient(Generator g,String name,int budget,int h,boolean web,Consumer<String> listener,LongSupplier clock,Supplier<PlanNet> network) {
+        if(budget!=1&&budget!=5&&budget!=10&&budget!=30&&budget!=50&&budget!=100)throw new IllegalArgumentException("limit");
+        if(h!=0&&h!=4&&h!=10&&h!=25&&h!=50&&h!=100)throw new IllegalArgumentException("history");
+        count=budget;label=name;history=h;this.web=web;generator=g;report=listener;
+        this.clock=clock;this.network=network;lastUse=clock.getAsLong();
+    }
+    @Override public int historyLimit(){return history;}
     String disclosure() {
-        return "この質問"+(history?"と、同じ会話・入力元の直近 4 往復までの AI 履歴":"だけ")
-            +"を OpenAI に送ります。ChatGPT プランの利用枠またはクレジットを使います。";
+        return "この質問"+(history>0?"と、同じ会話・入力元の直近 "+history+" 往復までの AI 履歴":"だけ")
+            +"を OpenAI に送ります。"+(web?"Web 検索オン。検索語が検索提供元にも渡ることがあります。":"")
+            +"ChatGPT プランの利用枠またはクレジットを使います。";
     }
     @Override public long holdMillis(){return 3800;}
-    synchronized int remaining(){return closed||System.nanoTime()>=expires?0:count;}
+    synchronized int remaining(){return closed||clock.getAsLong()-lastUse>=IDLE?0:count;}
     @Override public synchronized boolean available(){return remaining()>0&&active==null;}
     @Override public synchronized void start(Book.Work work,Book.Completion done){
         if(!available())throw new IllegalStateException();
-        count--;
+        count--;lastUse=clock.getAsLong();
         receipt="";
-        PlanNet job=new PlanNet();active=job;
+        PlanNet job=network.get();active=job;
         AtomicBoolean delivered=new AtomicBoolean();
         Book.Completion once=answer->{
             if(delivered.compareAndSet(false,true)){
                 synchronized(DirectClient.this){active=null;abort=null;}
-                done.finish(answer);
+                done.finish(answer,answer==null?Collections.emptyList():job.sources());
             }
         };
         abort=()->{job.stop();once.finish(null);};
@@ -53,7 +70,11 @@ final class DirectClient implements Book.Relay {
             String text=null;
             try{
                 if(!job.stopped())text=generator.run(job,work);
-                if(!job.stopped()&&text!=null)receipt=job.withoutResponseType()?"回答を確認（種類指定なし）":"回答を確認";
+                if(web&&text!=null&&job.sources().isEmpty()){
+                    text=null;throw new Plan.Fault("検索結果の出典を確認できません。自動再送はありません。");
+                }
+                if(!job.stopped()&&text!=null)receipt=web?"Web 検索済み ・ 出典 "+job.sources().size()+" 件":
+                        job.withoutResponseType()?"回答を確認（種類指定なし）":"回答を確認";
             }
             catch(Exception e){
                 synchronized(DirectClient.this){count=0;}

@@ -67,7 +67,7 @@ PY
         -storetype PKCS12 -keystore "$vault/app.p12" -storepass:file "$vault/app.pass"
 fi
 [[ -f "$vault/app.pass" && -f "$vault/app.p12" ]] || { echo 'Missing key or password file. Restore your own backup.' >&2; exit 1; }
-apk="$out/pokekana-0.3.2.apk"
+apk="$out/pokekana-0.4.0.apk"
 "$bt/apksigner" sign --ks "$vault/app.p12" --ks-key-alias direct --ks-pass "file:$vault/app.pass" \
     --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$work/signed.apk" "$work/aligned.apk"
 "$bt/apksigner" verify --verbose --print-certs "$work/signed.apk" > "$out/verified.txt"

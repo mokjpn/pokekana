@@ -28,8 +28,10 @@ __pycache__/
 .DS_Store
 **/pb2tx
 **/ai2tx
+**/e5tx
 **/pb2build.*/
 **/ai2build.*/
+**/e5build.*/
 # Credentials, signing material, device state and logs
 .env
 .env.*

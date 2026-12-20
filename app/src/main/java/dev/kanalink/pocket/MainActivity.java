@@ -6,6 +6,8 @@ import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.os.*;
 import android.text.*;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
@@ -33,6 +35,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     private Panels panels;
     private LinearLayout root;
     private PocketScreen screen;
+    private TextView citations;
     private TextView mode,notice,position,turnInfo,question,inputHint,usbInfo;
     private Button session,create,model,older,newer,previous,next,send,demo,usbButton,service,hand;
     private EditText draft;
@@ -239,6 +242,10 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         position=k.text("",15,WHITE,true);position.setGravity(Gravity.CENTER);position.setTag("page");
         k.cell(controls,previous,1.3f,0);k.cell(controls,position,1,4);k.cell(controls,next,1.3f,4);
         k.block(device,controls,12);k.block(root,device,12);
+        citations=k.text("",16,INK,false);citations.setTag("sources");
+        citations.setLinkTextColor(GREEN);citations.setMovementMethod(LinkMovementMethod.getInstance());
+        citations.setBackground(k.panel(WHITE,12,EDGE));k.inset(citations,12,9);
+        citations.setVisibility(View.GONE);k.block(root,citations,8);
 
         LinearLayout history=k.row();
         older=k.secondary("older","前の返答",()->choose(selected-1));
@@ -377,6 +384,36 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
             }
         });
     }
+    private void showSources(Book.Turn t){
+        if(t==null || t.sources.isEmpty()){citations.setText("");citations.setVisibility(View.GONE);return;}
+        SpannableStringBuilder text=new SpannableStringBuilder("Web 検索 ・ 番号をタップして出典を開く\n");
+        int start=text.length();text.append(t.answer);
+        for(int j=0;j<t.sources.size();j++){
+            Source s=t.sources.get(j);
+            String marker="["+(j+1)+"]";
+            for(int pos=t.answer.indexOf(marker);pos>=0;pos=t.answer.indexOf(marker,pos+marker.length()))
+                sourceLink(text,start+pos,start+pos+marker.length(),s);
+            text.append("\n");int at=text.length();
+            text.append(marker).append(" ").append(s.host).append(" ↗");
+            sourceLink(text,at,text.length(),s);
+        }
+        citations.setText(text);citations.setVisibility(View.VISIBLE);
+    }
+    private void sourceLink(SpannableStringBuilder text,int start,int end,Source source){
+        text.setSpan(new ClickableSpan(){
+            @Override public void updateDrawState(TextPaint paint){
+                super.updateDrawState(paint);paint.setFakeBoldText(true);
+            }
+            @Override public void onClick(View view){
+                if(!foreground||book==null||book.waiting()){toast("回答が届いてから開いてください。");return;}
+                new AlertDialog.Builder(MainActivity.this).setTitle(source.host+" を開きますか")
+                    .setMessage("外部のサイトです。ブラウザーに移ると USB と自動対話が終了します。\n\n"+source.url)
+                    .setNegativeButton("取消",null).setPositiveButton("開く",(d,w)->{
+                        if(foreground&&book!=null&&!book.waiting())PlanHub.source(MainActivity.this,source);
+                    }).show();
+            }
+        },start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
     void render(){
         if(!alive||root==null)return;
         boolean ready=book!=null&&!working;
@@ -387,7 +424,10 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         mode.setText(answering?"手動対話  /  回答待ち":manual?"手動対話  /  自動送信なし":
                 relay==null?"端末内の会話  /  AI オフ":ready&&book.waiting()?
                 (usb.busy()?"AI 回答待ち  /  WAIT は 5 で確認":"AI 回答を待っています…"):relay.remaining()>0?"ChatGPT プラン使用中  /  "+relay.label:"プラン送信の受付終了");
-        if(relay!=null)mode.append(relay.history?"\n履歴送信オン ・ 同じ会話と入力元の直近 4 往復まで":"\n履歴送信オフ ・ この質問だけ");
+        if(relay!=null){
+            mode.append(relay.history>0?"\n履歴送信オン ・ 同じ会話と入力元の直近 "+relay.history+" 往復まで":"\n履歴送信オフ ・ この質問だけ");
+            if(relay.web)mode.append("\nWeb 検索オン ・ 結論と根拠を回答");
+        }
         mode.setTextColor(relay==null?GREEN:DANGER);
         hand.setText(answering?"質問を取消":manual?"エコーに戻る":"手動で対話");
         hand.setEnabled((available||ready&&answering)&&relay==null);
@@ -406,6 +446,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         send.setText(answering?"回答を確認":manual?"質問を確定":relay==null?"エコー送信":"AI に送信");
         model.setText(profile.name()+"　"+profile.cols+"×"+profile.rows+"　"+profile.encoding()+(usb.busy()?"":"  ▾"));
         inputState();
+        showSources(ready&&selected>=0&&selected<book.size()?book.at(selected):null);
         if(book==null)return;
         session.setText("会話　"+book.name+"  ▾");
         int count=book.size();

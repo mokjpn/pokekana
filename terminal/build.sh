@@ -7,7 +7,8 @@ cd "$(dirname "$0")"
 case "${1:-}" in
   PB2) stem=pb2 ;;
   AI2) stem=ai2 ;;
-  *) echo "Usage: $0 PB2|AI2" >&2; exit 2 ;;
+  E5) stem=e5 ;;
+  *) echo "Usage: $0 PB2|AI2|E5" >&2; exit 2 ;;
 esac
 shasum -a 256 -c SHA256SUMS.txt
 mkdir -p ../build/transfer
@@ -26,7 +27,7 @@ od -An -v -tu1 "$1.BAS" | awk '{for(i=1;i<=NF;i++) printf "%d,", $i; print ""}' 
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -D_DARWIN_C_SOURCE -D_DEFAULT_SOURCE \
     -D"$1" -I"$stage" send.c "${flags[@]}" -o "$stage/program"
 cat "$1.BAS" > "$stage/expected"
-if [[ "$1" == AI2 ]]; then printf '\032' >> "$stage/expected"; fi
+if [[ "$1" == AI2 || "$1" == E5 ]]; then printf '\032' >> "$stage/expected"; fi
 "$stage/program" --test | cmp - "$stage/expected"
 # Replace only a build output, never an arbitrary path or a selected device.
 if [[ -L "$target" || -d "$target" ]]; then echo "Unsafe output: $target" >&2; exit 1; fi

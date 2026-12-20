@@ -56,6 +56,12 @@ public final class Protocol {
             } else if(f.op=='L' || f.op=='B'||f.op=='F') {
                 if(zero!=(f.op=='L')) return error(id,"01");
                 t=book.adjacent(usb,id,f.op=='F'?1:-1);
+                // K2 arrows stop at either end. Never convert an unknown ticket,
+                // another input source, or an empty LAST into a successful lookup.
+                if (fast && !zero && t==null) {
+                    Turn current=book.find(id);
+                    if (current!=null && current.usb==usb && current.state==Book.State.DONE) t=current;
+                }
             } else if(f.op=='S'||f.op=='G') {
                 if(zero) return error(id,"01");
                 t=book.find(id);
@@ -95,7 +101,8 @@ public final class Protocol {
                 int page=out.op=='R'?out.page:1;
                 Turn t=book.find(out.ticket);
                 if (t==null || !t.usb || t.state!=Book.State.DONE) return Fast.status('E',tag,"04",end);
-                if (out.op=='A' && cursor!=null) cursor.viewed(out.ticket,page);
+                boolean boundary=(f.op=='B'||f.op=='F') && out.ticket.equals(f.ticket);
+                if (out.op=='A' && cursor!=null && !boundary) cursor.viewed(out.ticket,page);
                 return Fast.screen(tag,out.ticket,page,layout(t),end);
             default: return null;
         }

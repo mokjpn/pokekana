@@ -7,13 +7,14 @@ src=app/src/main/java/dev/kanalink/pocket
 out=build/plan-test
 mkdir -p "$out"
 javac --release 8 -Xlint:-options -encoding UTF-8 -cp "$cache/android-json.jar" -d "$out" "$src"/core/*.java \
-    "$src"/Plan{,Callback,Net,Stream,Account}.java "$src"/DirectClient.java \
-    tests/PlanTest.java tests/CallbackTest.java tests/PlanHost.java
+    "$src"/Plan{,Callback,Net,Stream,Search,Account}.java "$src"/DirectClient.java \
+    tests/PlanTest.java tests/CallbackTest.java tests/SearchTest.java tests/PlanHost.java
 export DIRECT_TEST_CP="$out:$cache/android-json.jar"
 java -ea -cp "$DIRECT_TEST_CP" dev.kanalink.pocket.PlanTest
+java -ea -cp "$DIRECT_TEST_CP" dev.kanalink.pocket.SearchTest
 if [[ "$#" = 1 && "$1" = "--loopback" ]]; then
     java -ea -cp "$DIRECT_TEST_CP" dev.kanalink.pocket.CallbackTest
 fi
-for terminal in PB2 AI2; do
+for terminal in PB2 AI2 E5; do
   KANALINK_TERMINAL="$terminal" python3 -B tests/pb2_direct.py
 done

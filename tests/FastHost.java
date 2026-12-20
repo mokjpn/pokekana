@@ -26,21 +26,22 @@ public final class FastHost {
             String id=book.ticket(true);
             book.submit(id,"TEST",true,Book.Mode.MANUAL,null);
             StringBuilder b=new StringBuilder();
-            for(int p=1;p<=5;p++) for(int i=0;i<127;i++) b.append((char)('A'+p-1));
+            for(int p=1;p<=5;p++) for(int i=0;i<(Boolean.getBoolean("terminal.e5")?159:127);i++) b.append((char)('A'+p-1));
             book.resolveManual(id,b.toString());
             mode="ECHO";
         }
         boolean waiting=mode.equals("WAIT");
         Book.Mode kind=waiting?Book.Mode.MANUAL:Book.Mode.valueOf(mode);
         Console port=new Console();
-        Protocol protocol=new Protocol(Profile.preset(Boolean.getBoolean("terminal.ai2") ? Profile.OM53B : Profile.PB1000),book,true,kind,null,null);
+        int model=Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
+        Protocol protocol=new Protocol(Profile.preset(model),book,true,kind,null,null);
         new Pump(protocol,port,(rx,tx,bad,late)->{
             // Model a human finishing a reply on the phone after the first poll.
             if (waiting && tx==3 && book.pendingManual()!=null) {
                 try {book.resolveManual(book.pendingManual().ticket,"ガパ\nOK");}
                 catch(Exception e){throw new AssertionError(e);}
             }
-        },Wire.End.CRLF,Pump.AUTO).run(port);
+        },Wire.End.CRLF,model==Profile.E500?300:Pump.AUTO).run(port);
         System.err.println("turns="+book.size());
     }
 }

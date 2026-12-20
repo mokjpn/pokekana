@@ -84,7 +84,12 @@ public final class Kana {
                 continue;
             }
             String group = null;
-            if (cp >= 32 && cp <= 126) group = String.valueOf((char)cp);
+            // SHARP INPUT # treats a comma as a field separator. Only change
+            // the display, keeping the original question and answer in Book.
+            if (cp=='[' && i+1<text.length() && text.charAt(i)>='1' && text.charAt(i)<='8' && text.charAt(i+1)==']') {
+                group=text.substring(i-1,i+2);i+=2; // Keep a citation marker on one row.
+            } else if (cp==',' && p.model==Profile.E500 && reserveCorner) group="､";
+            else if (cp >= 32 && cp <= 126) group = String.valueOf((char)cp);
             else if (cp <= 0xffff) {
                 char c = (char)cp;
                 group = p.roman ? ROMAN.get(c) : kana(c);
@@ -117,6 +122,7 @@ public final class Kana {
         private final Profile profile;
         private final List<byte[]> lines;
         public final int count, replacements;
+        int width(){return profile.cols;}
         Pages(Profile profile, List<byte[]> lines, int replacements) {
             this.profile = profile;
             this.lines = lines;

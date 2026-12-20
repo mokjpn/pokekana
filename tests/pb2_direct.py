@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PB2 and AI2 controls through the production DirectClient. No network or attached serial device."""
+"""PB2, AI2 and E5 through the production DirectClient. No network or attached serial device."""
 from pb2 import Java, PB, ROOT, JAVA_ARGS, TERMINAL
 import subprocess
 import os
@@ -25,6 +25,8 @@ def run(mode,keys,ops):
 short="ﾊﾙﾉ ﾊﾅﾊ ｻｸﾗ ﾃﾞｽ｡"
 assert run("SHORT",[],"HQ")[-1][0]==short
 assert run("NO_HEADER",[],"HQ")[-1][0]==short
+web=run("WEB",["6","4","7"],"HQFBG")
+assert web[-1]==web[-2]==web[-3]==web[-4] and web[-1][0]=="ｺﾀｴ｡[1]"
 assert run("DROP",["5"],"HQQ")[-1][0]==short
 assert run("INCOMPLETE",[],"HQ")[-1][0].startswith("ERR 10")
 assert run("BUDGET",["1"],"HQH")[-1][0].startswith("ERR 09")

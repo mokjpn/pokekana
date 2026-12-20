@@ -81,7 +81,7 @@ public final class FastTest {
         String id=b.ticket(true);
         String body=text(unhex("B6DECADF"));
         String ask=question(id,body);
-        for(Profile p:new Profile[]{Profile.preset(0),Profile.preset(6),new Profile(4,31,4,false,""),
+        for(Profile p:new Profile[]{Profile.preset(0),new Profile(6,32,4,false,""),new Profile(4,31,4,false,""),
                 new Profile(4,32,4,true,""),new Profile(4,32,3,false,"")}) {
             expect(exchange(new Protocol(p,b,true,Book.Mode.ECHO,null,null),ask).equals("K2EB11!\r\n"));
         }
@@ -108,7 +108,11 @@ public final class FastTest {
         String second=exchange(p,question(next,"ABC123"));
         expect(exchange(p,"K2BB"+next+"!").equals(first));
         expect(exchange(p,"K2FB"+id+"!").equals(second));
-        expect(exchange(p,"K2FB"+next+"!").equals("K2EB04!\r\n"));
+        expect(exchange(p,"K2FB"+next+"!").equals(second));
+        expect(exchange(p,"K2BB"+id+"!").equals(first));
+        expect(exchange(p,"K2FB"+local+"!").equals("K2EB04!\r\n"));
+        expect(exchange(p,"K2FB"+reopened.ticket(true)+"!").equals("K2EB04!\r\n"));
+        expect(reopened.size()==3 && p.handle(new Frame('F',next)).body.equals("04"));
         expect(p.handle(new Frame('G',id,1,1,"")).body.equals("B6DECADF"));
         Book remote=book();
         final int[] calls={0};
@@ -129,7 +133,7 @@ public final class FastTest {
         String[] old={"VX-4","Z-1GR","FX-890P","Z-1","PB-1000","AI-1000","PC-E500","PC-E200","カスタム"};
         for(int i=0;i<old.length;i++){
             Profile p=Profile.preset(i);
-            expect(old[i].equals(p.name()) && p.supportsK2()==(i==4));
+            expect(old[i].equals(p.name()) && p.supportsK2()==(i==4||i==6));
         }
         Profile p=Profile.preset(Profile.OM53B);
         expect(p.supportsK2() && p.name().equals("AI-1000＋OM-53B") && p.terminal().equals("AI2"));
@@ -151,22 +155,24 @@ public final class FastTest {
         System.out.println("PASS OM-53B separate opt-in profile, old indices, replay and USB book compatibility");
     }
     static void screen(Profile p) throws Exception {
+        int limit=p.cols*4-1;
         for(int row=1;row<=4;row++){
-            int width=row==4?31:32;
+            int width=p.cols-(row==4?1:0);
             String lead=repeat("R\n",row-1);
             String s=lead+repeat("A",width-1)+"ガパ";
             Kana.Pages pages=Kana.layout(p,s);
             expect(pages.text(1,row).length()==width-1);
             expect(pages.text(row==4?2:1,row%4+1).equals("ｶﾞﾊﾟ"));
             expect(Kana.layout(p,lead+repeat("A",width-2)+"パ").text(1,row).endsWith("ﾊﾟ"));
+            expect(Kana.layout(p,lead+repeat("A",width-2)+"[1]").text(row==4?2:1,row%4+1).equals("[1]"));
         }
         String id="0123456789AB";
-        Kana.Pages longText=Kana.layout(p,repeat("A",127)+"B");
+        Kana.Pages longText=Kana.layout(p,repeat("A",limit)+"B");
         expect(longText.count==2);
-        expect(text(Fast.screen('C',id,1,longText,End.CRLF)).equals("K2PC"+id+"001002127"+repeat("A",127)+"!\r\n"));
+        expect(text(Fast.screen('C',id,1,longText,End.CRLF)).equals("K2PC"+id+"001002"+dec(limit)+repeat("A",limit)+"!\r\n"));
         expect(text(Fast.screen('C',id,2,longText,End.CR)).equals("K2PC"+id+"002002001B!\r"));
         expect(text(Fast.screen('C',id,1,Kana.layout(p,"\n\n\n"),End.CRLF)).equals("K2PC"+id+"001001000!\r\n"));
-        expect(text(Fast.screen('C',id,1,Kana.layout(p,"A\n\nB !  "),End.CRLF)).endsWith("A"+repeat(" ",63)+"B !  !\r\n"));
+        expect(text(Fast.screen('C',id,1,Kana.layout(p,"A\n\nB !  "),End.CRLF)).endsWith("A"+repeat(" ",p.cols*2-1)+"B !  !\r\n"));
         Random r=new Random(8743);
         for(int n=0;n<300;n++) {
             StringBuilder input=new StringBuilder();
@@ -175,17 +181,18 @@ public final class FastTest {
             Kana.Pages pages=Kana.layout(p,input.toString());
             for(int page=1;page<=pages.count;page++) {
                 String s=text(Fast.screen('F',id,page,pages,End.CRLF));
-                expect(s.length()<=155 && s.endsWith("!\r\n"));
+                expect(s.length()<=limit+28 && s.endsWith("!\r\n"));
                 String payload=s.substring(25,s.length()-3);
+                if(p.model==Profile.E500)expect(!payload.contains(","));
                 expect(s.substring(22,25).equals(dec(payload.length())));
-                payload+=repeat(" ",128-payload.length());
+                payload+=repeat(" ",limit+1-payload.length());
                 for(int row=0;row<4;row++) {
                     String rowText=text(pages.row(page,row+1));
-                    expect(payload.substring(32*row,32*row+32).equals(rowText+repeat(" ",32-rowText.length())));
+                    expect(payload.substring(p.cols*row,p.cols*(row+1)).equals(rowText+repeat(" ",p.cols-rowText.length())));
                 }
             }
         }
-        System.out.println("OK  32x4 packed pages, empty rows, raw marks and lower-right guard");
+        System.out.println("OK  "+p.terminal()+" "+p.cols+"x4 packed pages, empty rows, raw marks and lower-right guard");
     }
     static class Port implements Pump.Port,Pump.Clock {
         String data;
@@ -246,7 +253,8 @@ public final class FastTest {
         }
     }
     public static void main(String[] args) throws Exception {
-        parser();conversations();om53b();screen(Profile.preset(4));screen(Profile.preset(Profile.OM53B));pump();compare();
+        parser();conversations();om53b();screen(Profile.preset(4));screen(Profile.preset(Profile.OM53B));
+        screen(Profile.preset(Profile.E500));pump();compare();
         System.out.println("PASS K2 "+assertions+" checks");
     }
 }

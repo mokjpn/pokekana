@@ -1,4 +1,4 @@
-// PB2.BAS or AI2.BAS: single Prolific PL2303GC, 300 8N1, no hardware flow.
+// PB2.BAS, AI2.BAS or E5.BAS: single Prolific PL2303GC, 300 8N1, no hardware flow.
 // See Linux drivers/usb/serial/pl2303.c and usb-serial-for-android ProlificSerialDriver.
 // libusb only. No reset, device reconfiguration, driver detach or nonvolatile writes.
 #include <libusb.h>
@@ -7,7 +7,15 @@
 #include <string.h>
 #include <unistd.h>
 #include <stdlib.h>
-#if defined(AI2) && !defined(PB2)
+#if defined(E5) && !defined(AI2) && !defined(PB2)
+#define FILE_LABEL "E5.BAS"
+#define TX_FLAG "--send-E5"
+static unsigned char listing[] = {
+#include <e5data.h>
+ 0x1a  // Matches COM:300,N,8,1,A,L,&H1A,N,N on the PC-E500.
+};
+#define SUB_COUNT 1
+#elif defined(AI2) && !defined(PB2) && !defined(E5)
 #define FILE_LABEL "AI2.BAS"
 #define TX_FLAG "--send-AI2"
 static unsigned char listing[] = {
@@ -15,7 +23,7 @@ static unsigned char listing[] = {
  0x1a  // OM-53B LOAD ends on SUB. BRK can discard the entire uncommitted file.
 };
 #define SUB_COUNT 1
-#elif defined(PB2) && !defined(AI2)
+#elif defined(PB2) && !defined(AI2) && !defined(E5)
 #define FILE_LABEL "PB2.BAS"
 #define TX_FLAG "--send-PB2"
 static unsigned char listing[] = {
@@ -23,7 +31,7 @@ static unsigned char listing[] = {
 };
 #define SUB_COUNT 0
 #else
-#error Choose PB2 or AI2 at compile time.
+#error Choose PB2, AI2 or E5 at compile time.
 #endif
 #define BYTES (sizeof listing)
 static int count;

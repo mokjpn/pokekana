@@ -1,6 +1,7 @@
 package dev.kanalink.pocket;
 
 import org.json.JSONObject;
+import dev.kanalink.pocket.core.Source;
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
 import java.net.*;
@@ -12,6 +13,9 @@ import static dev.kanalink.pocket.Plan.*;
 
 /** A single foreground job. Fixed public HTTPS destinations only. No redirects or automatic retries. */
 class PlanNet {
+    static final int REQUEST_BYTES=65536;
+    private PlanSearch search;
+    List<Source> sources(){return search==null?Collections.emptyList():search.sources();}
     interface Connection { HttpsURLConnection open(URL u) throws Exception; }
     private final Connection supplier;
     private static final ScheduledExecutorService timeouts=Executors.newSingleThreadScheduledExecutor(task->{Thread t=new Thread(task,"http-timeout"); t.setDaemon(true);return t;});
@@ -53,7 +57,10 @@ class PlanNet {
     JSONObject token(String form,boolean refresh)throws Exception{return object(request(TOKEN,null,form,refresh));}
     List<Model> catalog(String bearer)throws Exception{return models(object(request(MODELS,bearer,null,false)));}
     void revoke(String form)throws Exception{request(REVOKE,null,form,false);}
-    String respond(String access,JSONObject body)throws Exception{return request(RESPONSES,access,body.toString(),false);}
+    String respond(String access,JSONObject body)throws Exception{
+        search=body.has("tools")?new PlanSearch():null;
+        return request(RESPONSES,access,body.toString(),false);
+    }
 
     private String request(String target,String bearer,String data,boolean refresh)throws Exception{
         boolean inference=RESPONSES.equals(target);
@@ -63,18 +70,19 @@ class PlanNet {
         if(bearer!=null)require(bearer.matches("[!-~]{1,32768}"));
         HttpsURLConnection c=supplier.open(new URL(target));
         require(active.compareAndSet(null,c));
-        ScheduledFuture<?> deadline=timeouts.schedule(this::stop,inference?65:18,TimeUnit.SECONDS);
+        boolean web=inference&&search!=null;
+        ScheduledFuture<?> deadline=timeouts.schedule(this::stop,web?180:inference?65:18,TimeUnit.SECONDS);
         try{
             if(stopped)throw new SocketTimeoutException();
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);
-            c.setConnectTimeout(8000);c.setReadTimeout(inference?43000:14000);
+            c.setConnectTimeout(8000);c.setReadTimeout(web?120000:inference?43000:14000);
             c.setRequestProperty("Accept",inference?"text/event-stream":"application/json");
             c.setRequestProperty("Accept-Encoding","identity");
-            c.setRequestProperty("User-Agent","KanaLink-Pocket/0.3.2 Android");
+            c.setRequestProperty("User-Agent","KanaLink-Pocket/0.4.0 Android");
             c.setRequestProperty("Cache-Control","no-store");
             if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
             if(data!=null){
-                byte[] bytes=data.getBytes(StandardCharsets.UTF_8);require(bytes.length<=65536);
+                byte[] bytes=data.getBytes(StandardCharsets.UTF_8);require(bytes.length<=REQUEST_BYTES);
                 c.setRequestMethod("POST");c.setDoOutput(true);
                 c.setRequestProperty("Content-Type",inference?"application/json; charset=utf-8":"application/x-www-form-urlencoded");
                 c.setFixedLengthStreamingMode(bytes.length);
@@ -89,6 +97,7 @@ class PlanNet {
                 JSONObject body=new JSONObject();
                 try(InputStream in=c.getErrorStream()){if(in!=null)body=object(read(in,32768));}
                 catch(Exception ignored){}
+                if(web&&status==400)throw new Fault("Web 検索・推論の指定を利用できませんでした。対応モデルとプランを確認してください。自動再送はしません。");
                 throw error(status,body,refresh);
             }
             if(REVOKE.equals(target))return "";
@@ -100,7 +109,7 @@ class PlanNet {
                 stage=missingType?"回答の受信・種類指定なし":"回答の受信";
             }
             try(InputStream in=c.getInputStream()){
-                String result=inference?PlanStream.read(in):read(in,MODELS.equals(target)?2097152:131072);
+                String result=inference?PlanStream.read(in,search):read(in,MODELS.equals(target)?2097152:131072);
                 if(stopped)throw new SocketTimeoutException();
                 return result;
             }

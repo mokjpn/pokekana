@@ -6,12 +6,12 @@ import java.util.Arrays;
 import static dev.kanalink.pocket.core.Wire.*;
 
 /**
- * K2 is a single-line 32×4 PB2 / AI2 screen transfer. Only the USB host translates
+ * K2 is a single-line 32×4 PB2 / AI2 or 40×4 E5 screen transfer. Only the USB host translates
  * between pocket bytes and the existing conversation operations. No charset
  * decoder on the wire: ISO-8859-1 is just a reversible byte container.
  */
 final class Fast {
-    static final int WIDTH=32, ROWS=4;
+    static final int ROWS=4;
     static Packet parse(byte[] line,int offset,int length) {
         if (length<5 || length>20+2*MAX_MESSAGE || line[offset+length-1]!='!')
             throw new IllegalArgumentException("K2 length");
@@ -55,14 +55,15 @@ final class Fast {
     static byte[] screen(char tag,String id,int page,Kana.Pages pages,End end) {
         // Pad interior rows only. The last '!' protects trailing spaces. On
         // the terminal each row is just a MID$ slice printed at its location.
-        byte[] data=new byte[ROWS*WIDTH];
+        int width=pages.width();
+        byte[] data=new byte[ROWS*width];
         Arrays.fill(data,(byte)' ');
         int length=0;
         for (int r=0;r<ROWS;r++) {
             byte[] line=pages.row(page,r+1);
             if (line.length==0) continue;
-            System.arraycopy(line,0,data,r*WIDTH,line.length);
-            length=r*WIDTH+line.length;
+            System.arraycopy(line,0,data,r*width,line.length);
+            length=r*width+line.length;
         }
         byte[] head=("K2P"+tag+id+dec(page)+dec(pages.count)+dec(length)).getBytes(StandardCharsets.US_ASCII);
         byte[] tail=("!"+end.value).getBytes(StandardCharsets.US_ASCII);

@@ -1,6 +1,8 @@
 package dev.kanalink.pocket;
 
 import android.app.*;
+import android.view.View;
+import dev.kanalink.pocket.core.Book;
 import android.content.*;
 import android.widget.*;
 import static dev.kanalink.pocket.Kit.*;
@@ -47,20 +49,28 @@ final class PlanPanel {
                 for(int i=0;i<hub.choices.size();i++)if(hub.choices.get(i).slug.equals(preferred))chosen=i;
                 Spinner model=k.spinner("plan-model",hub.choices.toArray(),chosen);
                 k.block(col,model,2);
-                k.block(col,k.text("この会話での送信上限  /  最大 15 分",13,SECONDARY,true),10);
-                Spinner limit=k.spinner("plan-count",new String[]{"1 回","5 回","10 回"},0);k.block(col,limit,2);
+                k.block(col,k.text("送信上限  /  質問せずに 15 分で受付終了",13,SECONDARY,true),10);
+                Spinner limit=k.spinner("plan-count",new String[]{"1 回","5 回","10 回","30 回","50 回","100 回"},0);k.block(col,limit,2);
+                k.block(col,k.note("会話の保存枠は残り "+(Book.LIMIT-a.book.size())+" 件です。上限に達したら新しい会話を作ってください。"),3);
                 CheckBox history=new CheckBox(a);history.setTag("plan-history");history.setTextSize(14);
-                history.setText("同じ会話・入力元の AI 履歴も送る（直近 4 往復まで）");
+                history.setText("同じ会話・入力元の AI 履歴も送る");
                 k.block(col,history,6);
-                k.block(col,k.note("オフならこの質問だけを送信します。USB の履歴は機種を替えても同じ会話で共通です。分ける場合は新しい会話を作ってください。"),3);
+                Spinner depth=k.spinner("plan-depth",new String[]{"直近 4 往復まで","直近 10 往復まで","直近 25 往復まで","直近 50 往復まで","直近 100 往復まで"},0);
+                k.block(col,depth,2);depth.setVisibility(View.GONE);
+                history.setOnCheckedChangeListener((v,on)->depth.setVisibility(on?View.VISIBLE:View.GONE));
+                k.block(col,k.note("オフならこの質問だけです。USB での履歴は機種間で共通です。長いときは古い往復から省きます。多く送るほど利用量が増えます。"),3);
+                CheckBox web=new CheckBox(a);web.setTag("plan-web");web.setTextSize(14);
+                web.setText("Web 検索して考える（結論・根拠・出典）");k.block(col,web,6);
+                k.block(col,k.note("対応モデル・プラン向け。毎回検索し、検索語が検索提供元に渡る場合があります。出典はスマホで開けます。検索や推論には時間と追加の利用枠がかかる場合があります。"),3);
                 k.block(col,k.text("質問を OpenAI に送信し、ChatGPT プランの利用枠またはクレジットを使います。USB 入力には接続時に別途確認があります。",14,DANGER,false),7);
                 k.block(col,k.note("アプリを離れるか会話を切り替えると自動対話はオフになります。"),6);
                 k.block(col,k.button("plan-activate","自動対話を有効にする",GREEN,WHITE,()->{
                     Plan.Model m=(Plan.Model)model.getSelectedItem();
                     if(!a.planAvailable()||hub.busy||!hub.logged||m==null||!hub.choices.contains(m))return;
-                    int budget=new int[]{1,5,10}[limit.getSelectedItemPosition()];
+                    int budget=new int[]{1,5,10,30,50,100}[limit.getSelectedItemPosition()];
+                    int turns=history.isChecked()?new int[]{4,10,25,50,100}[depth.getSelectedItemPosition()]:0;
                     a.prefs.edit().putString("plan-model",m.slug).apply();
-                    a.relay=new DirectClient(hub.account,m,budget,history.isChecked(),a::planError);
+                    a.relay=new DirectClient(hub.account,m,budget,turns,web.isChecked(),a::planError);
                     a.notice(null);close();a.render();
                 }),12);
             }

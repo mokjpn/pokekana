@@ -5,7 +5,7 @@ import java.util.Arrays;
 /** Screen geometry and one-byte glyph table. A preset never certifies wiring. */
 public final class Profile {
     // These indices also key saved preferences. Keep 0..8 in the original order.
-    public static final int PB1000=4, OM53B=9;
+    public static final int PB1000=4, E500=6, OM53B=9;
     public static final String[] MODELS = {"VX-4", "Z-1GR", "FX-890P", "Z-1", "PB-1000", "AI-1000", "PC-E500", "PC-E200", "カスタム", "AI-1000＋OM-53B"};
     private static final int[] WIDTHS = {32,32,32,32,32,32,40,24,24,32};
     public final int model, cols, rows;
@@ -38,10 +38,10 @@ public final class Profile {
         return new Profile(model, WIDTHS[model], 4, false, "");
     }
 
-    public boolean hasTerminal() { return model==PB1000 || model==OM53B; }
-    public String terminal() { return model==OM53B ? "AI2" : model==PB1000 ? "PB2" : "ポケコン"; }
+    public boolean hasTerminal() { return model==PB1000 || model==OM53B || model==E500; }
+    public String terminal() { return model==OM53B ? "AI2" : model==PB1000 ? "PB2" : model==E500 ? "E5" : "ポケコン"; }
     public boolean supportsK2() {
-        return hasTerminal() && cols==Fast.WIDTH && rows==Fast.ROWS && !roman && mapping.isEmpty();
+        return hasTerminal() && cols==WIDTHS[model] && rows==Fast.ROWS && !roman && mapping.isEmpty();
     }
     public String name() { return MODELS[model]; }
     public String encoding() { return roman ? "英数" : mapping.isEmpty() ? "カナ仮表" : "個別表"; }
