@@ -12,7 +12,7 @@ import static dev.kanalink.pocket.Plan.*;
 
 /** Only user-visible text. Web mode permits one hosted tool type. No local execution or conversation IDs. */
 final class PlanStream {
-    static final String GUIDE="カタカナ入力の日本語の質問に答えてください。ポケットコンピュータの画面は32桁4行です。"
+    static final String GUIDE="カタカナ入力の日本語の質問に答えてください。画面は32～40桁4行です。行の折り返しは端末に任せてください。"
         +"質問への答えから始め、読みやすく文節を空白で区切り、なるべく全角カタカナで合計60字程度、長くても180字にしてください。"
         +"漢字、ひらがな、絵文字、Markdown、飾り、見出しやURLは禁止。使えるのはカタカナ、。、・ー、空白、改行、半角英大文字と数字、および!?+-*/=().,です。"
         +"数値のみの場合も短いカタカナの説明を添えてください。例「イチジカン ハ ロクジュップン デス。」";

@@ -215,6 +215,17 @@ public final class FastTest {
         public void close(){closed=true;}
     }
     static void pump() throws Exception {
+        // The direct-mode preflight in docs/E500.md never creates a turn.
+        Book test=book();
+        String ticket=test.ticket(true);
+        Port serial=new Port("K2HA!\r\n");
+        Profile sharp=Profile.preset(Profile.E500);
+        Protocol e5=new Protocol(sharp,test,true,Book.Mode.ECHO,null,null);
+        new Pump(e5,serial,(r,t,x,y)->{},End.CRLF,300).run(serial);
+        expect(serial.writes.equals(Collections.singletonList("K2TA"+ticket+"!\r\n")));
+        expect(serial.waits.equals(Collections.singletonList(300)));
+        expect(test.size()==0 && test.ticket(true).equals(ticket));
+        System.out.println("OK  E5 K2HA! preflight, no stored question");
         Book b=book();
         String q=question(b.ticket(true),text(unhex("B6DECADF")));
         String legacy=new Frame('H',ZERO).line();

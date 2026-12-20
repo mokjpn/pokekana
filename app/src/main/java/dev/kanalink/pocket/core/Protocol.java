@@ -68,7 +68,12 @@ public final class Protocol {
             } else return error(id,"01");
             if (t==null || t.usb!=usb) return error(id,"04");
             if (fast && usb && relay!=null && t.mode==Book.Mode.RELAY && t.state==Book.State.PENDING
-                    && (f.op=='Q'||f.op=='S')) t=book.awaitReply(t,relay.holdMillis());
+                    && (f.op=='Q'||f.op=='S')) {
+                // E5 polls EOF a bounded number of times, without a real-time clock.
+                // Avoid spending the CASIO wait budget before sending its first byte.
+                long hold=relay.holdMillis();
+                t=book.awaitReply(t,profile.model==Profile.E500?Math.min(400,hold):hold);
+            }
             if (t.state==Book.State.PENDING) return new Frame('W',t.ticket);
             if (t.state==Book.State.FAILED||t.state==Book.State.CANCELLED) return error(t.ticket,"10");
             Kana.Pages p=layout(t);
