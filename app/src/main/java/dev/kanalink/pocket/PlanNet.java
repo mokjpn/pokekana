@@ -1,0 +1,109 @@
+package dev.kanalink.pocket;
+
+import org.json.JSONObject;
+import javax.net.ssl.HttpsURLConnection;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import static dev.kanalink.pocket.Plan.*;
+
+/** A single foreground job. Fixed public HTTPS destinations only. No redirects or automatic retries. */
+class PlanNet {
+    interface Connection { HttpsURLConnection open(URL u) throws Exception; }
+    private final Connection supplier;
+    private static final ScheduledExecutorService timeouts=Executors.newSingleThreadScheduledExecutor(task->{Thread t=new Thread(task,"http-timeout"); t.setDaemon(true);return t;});
+    private final AtomicReference<HttpsURLConnection> active=new AtomicReference<>();
+    private volatile boolean stopped;
+    private String stage="認証";
+    private boolean missingType;
+    String where(){return stage;}
+    boolean withoutResponseType(){return missingType;}
+    // The public Sign in with ChatGPT client can receive SSE with no Content-Type.
+    // Raw header only. URLConnection.getContentType() may synthesize one.
+    static void checkType(String target,String type)throws Fault{
+        String mime=type==null?"":type.split(";",2)[0].trim().toLowerCase(Locale.ROOT);
+        if(RESPONSES.equals(target)){
+            if(type!=null&&!type.trim().isEmpty()&&!"text/event-stream".equals(mime))
+                throw new Fault("回答の通信形式が異なります。本文は採用していません。");
+        }else if(!"application/json".equals(mime)&&!(JWKS.equals(target)&&"application/jwk-set+json".equals(mime)))
+            throw new Fault("認証またはモデルのデータ形式が異なります。");
+    }
+    PlanNet(){this(u->(HttpsURLConnection)u.openConnection());}
+    PlanNet(Connection supplier){this.supplier=supplier;}
+
+    static String read(InputStream in,int max)throws Exception{
+        ByteArrayOutputStream b=new ByteArrayOutputStream();
+        byte[] data=new byte[4096];
+        for(int n;(n=in.read(data))!=-1;){
+            require(n>0&&b.size()+n<=max);
+            b.write(data,0,n);
+        }
+        return decode(b.toByteArray());
+    }
+    void stop(){
+        stopped=true;
+        HttpsURLConnection c=active.getAndSet(null);
+        if(c!=null)new Thread(c::disconnect,"stop-openai").start();
+    }
+    boolean stopped(){return stopped;}
+    JSONObject keys()throws Exception{return object(request(JWKS,null,null,false));}
+    JSONObject token(String form,boolean refresh)throws Exception{return object(request(TOKEN,null,form,refresh));}
+    List<Model> catalog(String bearer)throws Exception{return models(object(request(MODELS,bearer,null,false)));}
+    void revoke(String form)throws Exception{request(REVOKE,null,form,false);}
+    String respond(String access,JSONObject body)throws Exception{return request(RESPONSES,access,body.toString(),false);}
+
+    private String request(String target,String bearer,String data,boolean refresh)throws Exception{
+        boolean inference=RESPONSES.equals(target);
+        stage=inference?"回答への接続":TOKEN.equals(target)?"認証の更新":JWKS.equals(target)?"署名の確認":MODELS.equals(target)?"モデル一覧":"登録の解除";
+        require(!stopped&&Arrays.asList(MODELS,RESPONSES,TOKEN,REVOKE,JWKS).contains(target));
+        require((inference||MODELS.equals(target))==(bearer!=null));
+        if(bearer!=null)require(bearer.matches("[!-~]{1,32768}"));
+        HttpsURLConnection c=supplier.open(new URL(target));
+        require(active.compareAndSet(null,c));
+        ScheduledFuture<?> deadline=timeouts.schedule(this::stop,inference?65:18,TimeUnit.SECONDS);
+        try{
+            if(stopped)throw new SocketTimeoutException();
+            c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+            c.setConnectTimeout(8000);c.setReadTimeout(inference?43000:14000);
+            c.setRequestProperty("Accept",inference?"text/event-stream":"application/json");
+            c.setRequestProperty("Accept-Encoding","identity");
+            c.setRequestProperty("User-Agent","KanaLink-Pocket/0.3.2 Android");
+            c.setRequestProperty("Cache-Control","no-store");
+            if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
+            if(data!=null){
+                byte[] bytes=data.getBytes(StandardCharsets.UTF_8);require(bytes.length<=65536);
+                c.setRequestMethod("POST");c.setDoOutput(true);
+                c.setRequestProperty("Content-Type",inference?"application/json; charset=utf-8":"application/x-www-form-urlencoded");
+                c.setFixedLengthStreamingMode(bytes.length);
+                if(stopped)throw new SocketTimeoutException();
+                try(OutputStream out=c.getOutputStream()){
+                    if(stopped)throw new SocketTimeoutException();
+                    out.write(bytes);
+                }
+            }else c.setRequestMethod("GET");
+            int status=c.getResponseCode();
+            if(status!=200){
+                JSONObject body=new JSONObject();
+                try(InputStream in=c.getErrorStream()){if(in!=null)body=object(read(in,32768));}
+                catch(Exception ignored){}
+                throw error(status,body,refresh);
+            }
+            if(REVOKE.equals(target))return "";
+            if(inference)stage="回答の形式";
+            String type=c.getHeaderField("Content-Type");
+            checkType(target,type);
+            if(inference){
+                missingType=type==null||type.trim().isEmpty();
+                stage=missingType?"回答の受信・種類指定なし":"回答の受信";
+            }
+            try(InputStream in=c.getInputStream()){
+                String result=inference?PlanStream.read(in):read(in,MODELS.equals(target)?2097152:131072);
+                if(stopped)throw new SocketTimeoutException();
+                return result;
+            }
+        } finally {deadline.cancel(false);active.compareAndSet(c,null);c.disconnect();}
+    }
+}

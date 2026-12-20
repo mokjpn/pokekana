@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Execute the actual PB2.BAS or AI2.BAS statements. No ROM/CPU timing or physical serial port."""
+import ast
+import os
+from functools import lru_cache
+import operator
+from pathlib import Path
+import re
+import select
+import subprocess
+import sys
+
+ROOT=Path(__file__).resolve().parent.parent
+TERMINAL=os.getenv("KANALINK_TERMINAL","PB2")
+assert TERMINAL in ("PB2","AI2")
+AI=TERMINAL=="AI2"
+JAVA_ARGS=["java","-ea","-Dterminal.ai2="+str(AI).lower()]
+source=(ROOT/"terminal"/(TERMINAL+".BAS")).read_bytes()
+if AI:
+    assert all(op not in source for op in (b"TIME$",b"DATE$",b"CALL",b"POKE",b"CLEAR",b"SYSTEM"))
+    assert b'OPEN "COM0:5,N,8,1,N,N,N,N,N" AS #1' in source
+assert source.endswith(b"\r\n") and source.count(b"\n")==source.count(b"\r\n")
+assert max(map(len,source.splitlines()))<=127
+
+
+def split(s,c):
+    q=False
+    p=0
+    for i,ch in enumerate(s):
+        if ch=='"':
+            q=not q
+        elif not q and ch==c:
+            if p<i:
+                yield s[p:i]
+            p=i+1
+    assert not q
+    if s[p:]: yield s[p:]
+
+
+def pbchars(text):
+    return text.encode("shift_jis").decode("latin1")
+
+
+def render(text):
+    return text.encode("latin1").decode("shift_jis",errors="replace")
+
+
+functions={"STRd":lambda n:f"{int(n): d}","LEN":len,
+           "MIDd":lambda s,i,k:s[int(i)-1:int(i+k)-1],"LEFTd":lambda s,i:s[:int(i)],
+           "RIGHTd":lambda s,i:s[-int(i):],"CHRd":chr,"VAL":int}
+operators={ast.Mult:operator.mul,ast.Mod:operator.mod,ast.Add:operator.add,ast.Sub:operator.sub,ast.Eq:operator.eq,
+           ast.NotEq:operator.ne,ast.Lt:operator.lt,ast.Gt:operator.gt,ast.LtE:operator.le,ast.GtE:operator.ge}
+
+
+@lru_cache(None)
+def parse(expr):
+    # Only static BASIC statements go into this restricted expression tree.
+    if re.fullmatch(r'"[^"]*"',expr): return ast.Constant(expr[1:-1])
+    s=re.sub(r'(?<![<>])=',"==",expr).replace("<>","!=").replace("$","d")
+    return ast.parse(s.replace(" MOD "," % ").replace(" OR "," or ").replace(" AND "," and "),mode="eval").body
+
+
+inst=[]
+lookup={}
+for line in source.decode("ascii").splitlines():
+    number,cmd=line.split(" ",1)
+    lookup[int(number)]=len(inst)
+    inst.extend((int(number),p) for p in split(cmd,":"))
+assert sorted(lookup)==list(lookup) and len(lookup)==len(source.splitlines())
+# Line numbers are sparse. Include destinations which are not hit during a normal run.
+assert not {int(n) for n in re.findall(rb"(?:GOTO|GOSUB|THEN) +(\d+)",source)}-lookup.keys()
+
+
+class PB:
+    """C61 subset for deterministic traces, including serial EOF and keyboard release."""
+    def __init__(self,keys,peer,start=1):
+        self.keys=iter(keys)
+        self.peer=peer
+        self.pc=lookup[start]
+        self.stack=[]
+        self.values={}
+        self.port=None
+        self.opened=[]
+        self.release=False
+        self.serial=""
+        self.screens=[]
+        self.frames=[]
+        self.stamps=[]
+        self.steps=self.peak=self.ticks=self.polls=0
+        self.clear()
+
+    def clear(self):
+        self.screen=[""]*4
+        self.row=0
+
+    def evaluate(self,a):
+        if isinstance(a,ast.Name):
+            if a.id=="TIMEd":
+                assert not AI
+                self.ticks+=1
+                return f"11:22:{self.ticks%60:02d}"
+            if a.id=="INKEYd":
+                if self.release:
+                    self.release=False
+                    return ""
+                self.screens.append(tuple(map(render,self.screen)))
+                self.stamps.append((len(self.frames),self.steps))
+                self.release=True
+                return next(self.keys)
+            return self.values[a.id]
+        if isinstance(a,ast.Constant): return a.value
+        if isinstance(a,ast.BinOp): return operators[type(a.op)](self.evaluate(a.left),self.evaluate(a.right))
+        if isinstance(a,ast.UnaryOp) and isinstance(a.op,ast.USub): return -self.evaluate(a.operand)
+        if isinstance(a,ast.Compare):
+            assert len(a.ops)==1
+            return operators[type(a.ops[0])](self.evaluate(a.left),self.evaluate(a.comparators[0]))
+        if isinstance(a,ast.BoolOp):
+            values=[self.evaluate(x) for x in a.values]
+            return any(values) if isinstance(a.op,ast.Or) else all(values)
+        if isinstance(a,ast.Call):
+            if a.func.id=="EOF":
+                assert self.port and self.evaluate(a.args[0])==1
+                self.polls+=1
+                return 0 if self.serial and self.polls>=2 else -1
+            return functions[a.func.id](*(self.evaluate(x) for x in a.args))
+        raise ValueError(a)
+
+    def ex(self,s):
+        return self.evaluate(parse(s))
+
+    def assign(self,name,value):
+        assert re.fullmatch("[A-Z][A-Z0-9]?[$]?",name),name
+        k=name.replace("$","d")
+        if k.endswith("d"):
+            assert isinstance(value,str) and len(value)<=255
+            total=sum(len(t)+1 for t in self.values.values() if isinstance(t,str))
+            self.peak=max(self.peak,total+len(value)+1)
+            assert self.peak<=1024
+        self.values[k]=value
+
+    def run(self):
+        try:
+            for self.steps in range(30000):
+                n,s=inst[self.pc]
+                self.pc+=1
+                if s=="END":
+                    assert self.port is None
+                    assert next(self.keys,None) is None
+                    return self
+                if s=="CLS": self.clear()
+                elif s.startswith("IF "):
+                    cond,dst=s[3:].split(" THEN ")
+                    if self.ex(cond): self.pc=lookup[int(dst)]
+                elif s.startswith("GOSUB "):
+                    self.stack.append(self.pc)
+                    assert len(self.stack)<5
+                    self.pc=lookup[int(s[6:])]
+                elif s.startswith("GOTO "): self.pc=lookup[int(s[5:])]
+                elif s=="RETURN": self.pc=self.stack.pop()
+                elif s.startswith("INPUT "): self.assign(s.split(";")[1],pbchars(next(self.keys)))
+                elif s.startswith("OPEN "):
+                    assert not self.port and s.endswith(" AS #1")
+                    self.port=self.ex(s[5:-6])
+                    assert re.fullmatch("COM0:[567],N,8,1,N,N,N,N,N",self.port)
+                    self.opened.append(self.port)
+                elif s=="CLOSE #1":
+                    assert self.port
+                    self.port=None
+                elif s=="PRINT #1,F1$":
+                    assert self.port and not self.serial
+                    f=self.values["F1d"].encode("latin1")+b"\r\n"
+                    assert len(f)<=214
+                    self.frames.append(f)
+                    self.serial=self.peer(f).decode("latin1").rstrip("\r\n")
+                    self.polls=0
+                elif s=="LINE INPUT #1,R1$":
+                    assert self.port and self.serial
+                    self.assign("R1$","".join(c for c in self.serial if ord(c)>=32 and ord(c)!=127))
+                    self.serial=""
+                elif s.startswith("PRINT "):
+                    text="".join(str(self.ex(it)) for it in split(s[6:],";"))
+                    assert len(text)+self.row*32<128,(n,text)
+                    for i in range(0,len(text),32):
+                        self.screen[self.row+i//32]=text[i:i+32]
+                    self.row+=len(text)//32+(not s.endswith(";"))
+                else:
+                    lhs,rhs=s.split("=",1)
+                    self.assign(lhs,self.ex(rhs))
+            raise AssertionError("statement limit")
+        except Exception:
+            print("BASIC",n,s,"screens",self.screens[-2:],file=sys.stderr)
+            raise
+
+
+class Java:
+    def __init__(self,mode="ECHO",damage=None):
+        self.proc=subprocess.Popen([*JAVA_ARGS,"-cp",str(ROOT/"build/fast-test"),
+                                    "dev.kanalink.pocket.core.FastHost",mode],
+                                   stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0)
+        self.damage=damage
+        self.replies=[]
+
+    def __call__(self,f):
+        self.proc.stdin.write(f)
+        if not select.select([self.proc.stdout],[],[],5)[0]: raise TimeoutError("host")
+        reply=self.proc.stdout.readline(256)
+        assert reply.endswith(b"\r\n") and len(reply)<=155,reply
+        self.replies.append(reply)
+        if self.damage and f.startswith(b"K2Q"):
+            transform,self.damage=self.damage,None
+            return transform(reply)
+        return reply
+
+    def finish(self):
+        self.proc.stdin.close()
+        try:
+            self.proc.wait(timeout=5)
+        finally:
+            if self.proc.poll() is None: self.proc.kill()
+        status=self.proc.stderr.read().decode()
+        assert self.proc.returncode==0,status
+        self.turns=int(status.split("=")[1])
+
+
+def check(label,keys,ops,turns=1,mode="ECHO",damage=None,start=1):
+    j=Java(mode,damage)
+    try: pb=PB(keys,j,start).run()
+    finally: j.finish()
+    assert j.turns==turns,j.turns
+    assert "".join(chr(f[2]) for f in pb.frames)==ops,pb.frames
+    assert len(pb.opened)==1 and pb.opened[0].startswith("COM0:"+str(max(5,start)))
+    print(f"OK  {label:25} {ops:10} peak={pb.peak:3} steps={pb.steps:4} bytes={sum(map(len,pb.frames+j.replies))}")
+    return pb
+
+
+def self_test():
+    pb=check("demo page/cache/reread",["1","TEST","1","9","2","9","8","9","5","7","0"],"HQGG",mode="DEMO")
+    assert pb.screens[2][0].startswith("ﾎﾟｹｺﾝ") and pb.screens[2][3].startswith("ｽﾏﾎ")
+    assert pb.screens[2]==pb.screens[6]==pb.screens[8]==pb.screens[9]
+    assert [p[0] for p in pb.stamps]==[0,1,2,2,3,3,3,3,3,4]
+    assert "RAM" in pb.screens[7][0] and "USB" in pb.screens[5][0]
+    # Same keys as the offline acceptance check on Android. 8/9 are local, 4/6 each read a saved turn.
+    pb=check("first run + back/forward",["1","ABC123","1","1","ｶﾞﾊﾟ","1","1","TEST","1","2","8","9","4","6","0"],
+             "HQHQHQGBF",3,mode="DEMO")
+    assert pb.screens[2][0]=="ABC123" and pb.screens[4][0]==pb.screens[-2][0]=="ｶﾞﾊﾟ"
+    assert pb.screens[6]==pb.screens[8]==pb.screens[-1] and pb.screens[7][0].startswith("ｶﾞｷﾞｸﾞｹﾞｺﾞ")
+    assert [t[0] for t in pb.stamps[7:10]]==[7,7,7] and "1/3 RAM" in pb.screens[9][0]
+    pb=check("combined short/long test",["1","ｶﾞﾊﾟ","1","1","TEST","1","2","8","4","0"],"HQHQGB",2,mode="DEMO")
+    assert pb.screens[2]==pb.screens[-1] and pb.screens[-1][0]=="ｶﾞﾊﾟ"
+    assert pb.screens[4]==pb.screens[6] and pb.screens[4][0].startswith("ﾎﾟｹｺﾝ")
+    pb=check("echo/edit/history",["1","ABC124","3","4","3","9","5","1","1","ｶﾞﾊﾟ","1","4","6","3","0"],"HQHQBFL",2)
+    assert pb.screens[-4][0]==pb.screens[-2][0]=="ｶﾞﾊﾟ" and pb.screens[-3][0]=="ABC123"
+    assert pb.frames[3][19:-3]==bytes.fromhex("B6DECADF"*2)
+    for line in ([1] if AI else [1,5,6,7]):
+        pb=check("max question RUN "+str(line),["1","ｶﾞ"*48,"1","0"],"HQ",start=line)
+        assert len(pb.frames[-1])==214 and pb.screens[-1][2]=="ｶﾞ"*16
+    pb=check("five packed pages",list("3222288880"),"LGGGGGG",mode="PAGES")
+    assert [screen[0][0] for screen in pb.screens[1:]]==list("ABCDEDCBA")
+    assert all(len(screen[3])==31 for screen in pb.screens[1:])
+    pb=check("overlong -> correct",["1","A"*95+"ｶﾞ","9","ｶﾞﾊﾟ","1","0"],"HQ")
+    assert any(sc[0]=="MAX 96" for sc in pb.screens) and pb.screens[-1][0]=="ｶﾞﾊﾟ"
+    pb=check("append overflow",["1","AB","4","ｲ"*95,"9","1","0"],"HQ")
+    assert any(sc[0]=="MAX 96" for sc in pb.screens) and pb.screens[-1][0]=="AB"
+    pb=check("cancel before Q",["1","ABC","0"],"H",0)
+    assert pb.port is None
+    pb=check("answer pending",["1","ABC","1","5","5","0"],"HQSS",mode="WAIT")
+    assert tuple(s.rstrip() for s in pb.screens[-1][:2])==("ｶﾞﾊﾟ","OK")
+    pb=check("no history",list("310"),"L",0)
+    assert pb.screens[1][0].startswith("ERR 04")
+    for label,damage in [("dropped response",lambda b:b""),("missing glyph",lambda b:b[:25]+b[26:]),
+                         ("wrong tag",lambda b:b[:3]+b"Z"+b[4:]),("wrong ticket",lambda b:b[:4]+b"0"*12+b[16:]),
+                         ("bad page",lambda b:b[:16]+b"002"+b[19:]),("bad suffix",lambda b:b[:-3]+b"?\r\n")]:
+        pb=check(label,["1","ABC123","1","5","0"],"HQQ",damage=damage)
+        assert pb.frames[1]==pb.frames[2] and pb.screens[-1][0]=="ABC123"
+    pb=check("printable fault + 7",["1","ABC123","1","7","0"],"HQG",damage=lambda b:b[:25]+b"Z"+b[26:])
+    assert pb.screens[-2][0]=="ZBC123" and pb.screens[-1][0]=="ABC123"
+    if AI:
+        # No response to the handshake. Counted EOF poll must end locally, without Q or automatic resend.
+        sim=PB(["1","0"],lambda f:b"").run()
+        assert sim.ticks==0 and sim.polls==1001 and sim.frames==[b"K2HA!\r\n"]
+        assert sim.screens[0][0].startswith("AI2 ") and sim.screens[1][0].startswith("LINK")
+        assert sim.port is None
+        print("PASS AI2 bounded empty port, no TIME$, no automatic retransmission")
+    print("PASS",TERMINAL,"listing + Android Pump, no real devices")
+
+
+if __name__=="__main__": self_test()

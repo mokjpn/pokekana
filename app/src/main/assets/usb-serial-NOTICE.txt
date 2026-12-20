@@ -1,0 +1,14 @@
+usb-serial-for-android 3.9.0
+https://github.com/mik3y/usb-serial-for-android/tree/3.9.0
+The upstream MIT license is reproduced in usb-serial-MIT.txt.
+
+Additional credits from the driver source headers:
+  Ch34xSerialDriver: Copyright 2014 Andreas Butti
+  FtdiSerialDriver: Copyright 2020 kai morich
+  ProlificSerialDriver: ported by Felix Hädicke, based on the
+  pyprolific driver written by Emmanuel Blot.
+
+com.hoho.android.usbserial.util.HexDump
+Copyright (C) 2006 The Android Open Source Project
+Licensed under the Apache License, Version 2.0.
+See Apache-2.0.txt for the full license and warranty disclaimer.
