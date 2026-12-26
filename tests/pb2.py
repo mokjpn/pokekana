@@ -273,9 +273,11 @@ def self_test():
     for line in ([1] if AI or E5 else [1,5,6,7]):
         pb=check("max question RUN "+str(line),["1","ｶﾞ"*48,"1","0"],"HQ",start=line)
         assert len(pb.frames[-1])==214 and pb.screens[-1][2]=="ｶﾞ"*(48-WIDTH)
-    pb=check("five packed pages",list("3222288880"),"LGGGGGG",mode="PAGES")
-    assert [screen[0][0] for screen in pb.screens[1:]]==list("ABCDEDCBA")
-    assert all(len(screen[3])==WIDTH-1 for screen in pb.screens[1:])
+    pb=check("five full pages plus Q/A",list("322222888880"),"LGGGGGGGG",mode="PAGES")
+    assert pb.screens[1:]==pb.screens[:0:-1] and len(pb.screens)==12
+    assert all(len(screen[3])==WIDTH-1 for screen in pb.screens[1:6])
+    shown="".join(row.rstrip() for screen in pb.screens[1:7] for row in screen)
+    assert shown=="Q: TESTA: "+"".join(c*(4*WIDTH-1) for c in "ABCDE")
     pb=check("overlong -> correct",["1","A"*95+"ｶﾞ","9","ｶﾞﾊﾟ","1","0"],"HQ")
     assert any(sc[0]=="MAX 96" for sc in pb.screens) and pb.screens[-1][0]=="ｶﾞﾊﾟ"
     pb=check("append overflow",["1","AB","4","ｲ"*95,"9","1","0"],"HQ")
@@ -283,7 +285,7 @@ def self_test():
     pb=check("cancel before Q",["1","ABC","0"],"H",0)
     assert pb.port is None
     pb=check("answer pending",["1","ABC","1","5","5","0"],"HQSS",mode="WAIT")
-    assert tuple(s.rstrip() for s in pb.screens[-1][:2])==("ｶﾞﾊﾟ","OK")
+    assert tuple(s.rstrip() for s in pb.screens[-1][:3])==("Q: ABC","A: ｶﾞﾊﾟ","OK")
     pb=check("no history",list("310"),"L",0)
     assert pb.screens[1][0].startswith("ERR 04")
     for label,damage in [("dropped response",lambda b:b""),("missing glyph",lambda b:b[:25]+b[26:]),

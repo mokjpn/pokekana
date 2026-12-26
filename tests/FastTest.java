@@ -124,7 +124,9 @@ public final class FastTest {
         expect(exchange(relay,rq).equals(pending)&&exchange(relay,rq).equals(pending));
         expect(exchange(relay,"K2SB"+rid+"!").equals(pending));
         callback[0].finish("ガパ");
-        expect(exchange(relay,rq).equals("K2PB"+rid+"001001004"+body+"!\r\n"));
+        String displayed="Q: Q"+repeat(" ",28)+"A: "+body;
+        expect(exchange(relay,rq).equals("K2PB"+rid+"001001039"+displayed+"!\r\n"));
+        expect(exchange(relay,"K2SB"+rid+"!").equals(exchange(relay,"K2LB!")));
         expect(calls[0]==1 && remote.size()==1);
         System.out.println("OK  K2 exact PB profile, history isolation, restore, manual/relay tickets, K1 interoperability");
     }

@@ -290,7 +290,8 @@ public class CoreTest {
         s.fail=true;bad(()->b.resolveManual(q.ticket,"がぱ"));s.fail=false;yes(b.waiting());
         eq(b.resolveManual(q.ticket,"がぱ ＡＢＣ\r\nカ").answer,"ガパ ABC\nカ");eq(b.pendingManual(),null);
         eq(p.exchange(q).op,'A');eq(p.exchange(new Frame('S',q.ticket)).op,'A');
-        eq(p.preview(q.ticket,1)[0],"ｶﾞﾊﾟ ABC");eq(p.preview(q.ticket,1)[1],"ｶ");
+        eq(p.preview(q.ticket,1)[0],"Q: ｱｶﾞﾊﾟｰ｡");eq(p.preview(q.ticket,1)[1],"A: ｶﾞﾊﾟ ABC");
+        eq(p.preview(q.ticket,1)[2],"ｶ");
         bad(()->b.resolveManual(q.ticket,"ベツ"));
         String id=p.demoQuestion().ticket;
         eq(b.resolveManual(id,null).state,State.CANCELLED);
@@ -303,8 +304,46 @@ public class CoreTest {
         System.out.println("OK  manual handoff, recovery, rejection, save, cancel, no dispatch or API history");
     }
 
+    static void review()throws Exception {
+        Store store=new Store();Book writing=fresh(store);
+        Stub relay=new Stub();
+        String q="ガパ ABC",a="ハイ。\n\nコタエ[1]";
+        String id=writing.submit(writing.ticket(true),q,true,Mode.RELAY,relay).ticket;
+        relay.last.finish(a);
+        String local=writing.submit(writing.ticket(false),"PRIVATE",false,Mode.ECHO,null).ticket;
+        Book b=Book.restore(writing.id,store.bytes,x->{throw new AssertionError("read changed history");},()->{});
+        for(int model:new int[]{Profile.PB1000,Profile.OM53B,Profile.E500}) {
+            Profile p=Profile.preset(model);
+            for(Mode current:Mode.values()) {
+                Protocol view=new Protocol(p,b,true,current,null,null);
+                Frame last=view.exchange(new Frame('L',ZERO));
+                eq(last.ticket,id);eq(last.page,1);
+                String[] rows=view.preview(id,1);
+                eq(Arrays.asList(rows),Arrays.asList("Q: ｶﾞﾊﾟ ABC","A: ﾊｲ｡","","ｺﾀｴ[1]"));
+                eq(view.exchange(new Frame('G',local,1,1,"")).body,"04");
+                eq(view.exchange(new Frame('S',id)).ticket,id);
+            }
+            int w=p.cols;
+            for(String group:new String[]{"ｶﾞ","ﾊﾟ","[1]"}) {
+                String lead=repeat("X",w-4);
+                Kana.Pages edge=Kana.dialogue(p,lead+group+"\r\nZ",repeat("Y",w-5)+group+"\r\nオワリ");
+                yes(!edge.questionOmitted);eq(edge.count,2);eq(edge.text(1,1),"Q: "+lead);eq(edge.text(1,2),group);
+                eq(edge.text(1,3),"Z");eq(edge.text(1,4),"A: "+repeat("Y",w-5));
+                eq(edge.text(2,1),group);eq(edge.text(2,2),"ｵﾜﾘ");
+                eq(edge.row(1,4).length,w-2);
+            }
+            for(String blank:new String[]{null,""," \t ","　","\u00a0"})eq(Kana.dialogue(p,blank,a).text(1,1),"ﾊｲ｡");
+            eq(Kana.dialogue(p,repeat("\uFDFA",512),a).text(1,1),"ﾊｲ｡");
+        }
+        Profile oneLine=new Profile(8,8,1,false,"");
+        Kana.Pages old=Kana.dialogue(oneLine,"X","ア"+repeat("\n",998));
+        yes(old.questionOmitted);eq(old.count,999);eq(old.text(1,1),"ｱ");
+        eq(b.size(),2);eq(b.find(id).question,q);eq(b.find(id).answer,a);eq(relay.requests.size(),1);
+        System.out.println("OK  Q/A display, old USB turns, CRLF, page edges, unchanged data and source isolation");
+    }
+
     public static void main(String[] args)throws Exception {
-        typography();parser();protocol();replay();api();manual();pump();
+        typography();parser();protocol();replay();api();manual();review();pump();
         System.out.println("PASS "+checks+" checks");
     }
 }

@@ -8,6 +8,8 @@ import android.os.*;
 import android.text.*;
 import android.text.method.LinkMovementMethod;
 import android.text.style.ClickableSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
@@ -35,7 +37,8 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     private Panels panels;
     private LinearLayout root;
     private PocketScreen screen;
-    private TextView citations;
+    private LinearLayout reviewHeader;
+    private TextView origin,answer,citations;
     private TextView mode,notice,position,turnInfo,question,inputHint,usbInfo;
     private Button session,create,model,older,newer,previous,next,send,demo,usbButton,service,hand;
     private EditText draft;
@@ -242,19 +245,23 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         position=k.text("",15,WHITE,true);position.setGravity(Gravity.CENTER);position.setTag("page");
         k.cell(controls,previous,1.3f,0);k.cell(controls,position,1,4);k.cell(controls,next,1.3f,4);
         k.block(device,controls,12);k.block(root,device,12);
-        citations=k.text("",16,INK,false);citations.setTag("sources");
-        citations.setLinkTextColor(GREEN);citations.setMovementMethod(LinkMovementMethod.getInstance());
-        citations.setBackground(k.panel(WHITE,12,EDGE));k.inset(citations,12,9);
-        citations.setVisibility(View.GONE);k.block(root,citations,8);
-
         LinearLayout history=k.row();
-        older=k.secondary("older","前の返答",()->choose(selected-1));
-        newer=k.secondary("newer","次の返答",()->choose(selected+1));
+        older=k.secondary("older","前の対話",()->choose(selected-1));
+        newer=k.secondary("newer","次の対話",()->choose(selected+1));
         turnInfo=k.text("",13,SECONDARY,true);turnInfo.setTag("turn");turnInfo.setGravity(Gravity.CENTER);
         k.cell(history,older,1,0);k.cell(history,turnInfo,1,4);k.cell(history,newer,1,4);k.block(root,history,9);
-        question=k.note("");question.setTag("last-question");question.setMaxLines(2);
-        question.setEllipsize(TextUtils.TruncateAt.END);question.setOnClickListener(v->panels.detail(selected));
-        question.setPadding(k.dp(3),k.dp(6),k.dp(3),k.dp(6));k.block(root,question,4);
+
+        LinearLayout review=k.column();review.setTag("review");review.setBackground(k.panel(WHITE,12,EDGE));k.inset(review,13,8);
+        reviewHeader=k.row();
+        origin=k.text("",13,SECONDARY,true);origin.setTag("turn-kind");
+        Button detail=k.button("detail","全文を見る",WHITE,GREEN,()->panels.detail(selected));
+        k.cell(reviewHeader,origin,1,0);k.cell(reviewHeader,detail,0,4);k.block(review,reviewHeader,0);
+        question=excerpt("last-question",2);k.block(review,question,0);
+        answer=excerpt("last-answer",3);k.block(review,answer,5);
+        citations=k.text("",16,INK,false);citations.setTag("sources");
+        citations.setLinkTextColor(GREEN);citations.setMovementMethod(LinkMovementMethod.getInstance());
+        citations.setVisibility(View.GONE);k.block(review,citations,5);
+        k.block(root,review,8);
         notice=k.text("",13,DANGER,false);notice.setTag("notice");notice.setVisibility(View.GONE);k.block(root,notice,3);
 
         draft=k.edit("draft","かな・英数字で入力",Book.PHONE_LIMIT);
@@ -278,6 +285,12 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         Button help=k.button("help","使い方",PAPER,GREEN,()->panels.help());
         k.cell(links,hand,1.25f,0);k.cell(links,service,1,3);k.cell(links,help,.86f,3);
         k.block(root,links,4);
+    }
+    private TextView excerpt(String tag,int lines) {
+        TextView text=kit.text("",16,INK,false);
+        text.setTag(tag);text.setMaxLines(lines);text.setEllipsize(TextUtils.TruncateAt.END);
+        text.setOnClickListener(v->panels.detail(selected));
+        return text;
     }
     private void configureInput(boolean answer){
         draft.setHint(answer?"回答を貼り付けるか入力":"かな・英数字で入力");
@@ -384,10 +397,27 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
             }
         });
     }
-    private void showSources(Book.Turn t){
-        if(t==null || t.sources.isEmpty()){citations.setText("");citations.setVisibility(View.GONE);return;}
-        SpannableStringBuilder text=new SpannableStringBuilder("Web 検索 ・ 番号をタップして出典を開く\n");
-        int start=text.length();text.append(t.answer);
+    private static SpannableStringBuilder field(String label,String text){
+        SpannableStringBuilder value=new SpannableStringBuilder(label);
+        value.setSpan(new StyleSpan(Typeface.BOLD),0,label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        value.setSpan(new ForegroundColorSpan(GREEN),0,label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return value.append(" ").append(text);
+    }
+
+    // Only the actual answer may contain citation links. A marker typed in a question is plain text.
+    private void showReview(Book.Turn t,String kind,String status){
+        reviewHeader.setVisibility(View.VISIBLE);
+        origin.setText(kind+(t.sources.isEmpty()?"":" ・ Web 検索")+(status.isEmpty()?"":"\n"+status));
+        origin.setTextColor(status.isEmpty()?SECONDARY:DANGER);
+        boolean hasQuestion=Kana.hasQuestion(t.question);
+        question.setVisibility(hasQuestion?View.VISIBLE:View.GONE);
+        question.setText(hasQuestion?field("Q:",t.question):"");question.setTextColor(INK);
+        boolean plain=t.state==Book.State.DONE && t.sources.isEmpty();
+        answer.setText(plain?field("A:",t.answer):"");
+        answer.setVisibility(plain?View.VISIBLE:View.GONE);
+        if(t.sources.isEmpty()){citations.setText("");citations.setVisibility(View.GONE);return;}
+        SpannableStringBuilder text=field("A:",t.answer);
+        int start=text.length()-t.answer.length();
         for(int j=0;j<t.sources.size();j++){
             Source s=t.sources.get(j);
             String marker="["+(j+1)+"]";
@@ -446,7 +476,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         send.setText(answering?"回答を確認":manual?"質問を確定":relay==null?"エコー送信":"AI に送信");
         model.setText(profile.name()+"　"+profile.cols+"×"+profile.rows+"　"+profile.encoding()+(usb.busy()?"":"  ▾"));
         inputState();
-        showSources(ready&&selected>=0&&selected<book.size()?book.at(selected):null);
+
         if(book==null)return;
         session.setText("会話　"+book.name+"  ▾");
         int count=book.size();
@@ -454,12 +484,15 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         int pages=0;
         if(selected<0 || selected>=count){
             page=0;screen.show(profile,profile.sample());
+            reviewHeader.setVisibility(View.GONE);
+            citations.setText("");citations.setVisibility(View.GONE);
+            answer.setText("");answer.setVisibility(View.GONE);question.setVisibility(View.VISIBLE);
             question.setText(relay!=null&&usb.busy()&&profile.supportsK2()?profile.terminal()+" で質問を送信します。WAIT が出たら 5 で確認。":relay!=null?"質問を入力するか、USB 接続でポケコンを使えます。":manual?"質問を確定し、「質問を表示」でコピーします。":"「デモを試す」でページ送りを体験できます。");
             question.setTextColor(SECONDARY);
-            turnInfo.setText("返答なし");
+            turnInfo.setText("履歴なし");
         }else{
             Book.Turn t=book.at(selected);
-            Kana.Pages p=Kana.layout(profile,t.display());
+            Kana.Pages p=Kana.turn(profile,t);
             pages=p.count;page=Math.max(1,Math.min(page,pages));
             String[] lines;
             if(t.state==Book.State.DONE) {
@@ -469,13 +502,14 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
                 lines=new String[profile.rows];for(int i=0;i<lines.length;i++)lines[i]=p.text(page,i+1);
             }
             screen.show(profile,lines);
-            turnInfo.setText("返答 "+(selected+1)+" / "+count);
-            String kind=t.usb?(t.mode==Book.Mode.RELAY?"USB ・ AI":"USB"):t.mode==Book.Mode.MANUAL?"手動":t.mode==Book.Mode.DEMO?"デモ":t.mode==Book.Mode.RELAY?"AI":"エコー";
+            turnInfo.setText("対話 "+(selected+1)+" / "+count);
+            String kind=(t.usb?"USB":"スマホ")+" ・ "+(t.mode==Book.Mode.RELAY?"AI":
+                    t.mode==Book.Mode.MANUAL?"手動":t.mode==Book.Mode.DEMO?"デモ":"エコー");
             String status=t.state==Book.State.CANCELLED?"取消済み":t.state==Book.State.FAILED?"回答を確認できません。自動再送なし":
                     t.state==Book.State.PENDING?(t.mode==Book.Mode.MANUAL?"手動回答待ち":"応答待ち"):
+                    p.questionOmitted?"表示上限のためポケコンには回答だけを表示します":
                     p.replacements>0?"表示外 "+p.replacements+" 字を ? に置換":"";
-            question.setText(t.mode==Book.Mode.DEMO&&!t.usb?"デモ　ページ送りと濁点の確認":(status.isEmpty()?"":status+"\n")+kind+"　"+t.question.replace('\n',' '));
-            question.setTextColor(status.isEmpty()?SECONDARY:DANGER);
+            showReview(t,kind,status);
         }
         position.setText(pages==0?"表示見本":page+" / "+pages);previous.setEnabled(page>1);next.setEnabled(page<pages);
         if(book.fault())notice("保存に失敗しました。自動再送はしません");

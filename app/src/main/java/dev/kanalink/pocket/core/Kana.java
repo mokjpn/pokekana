@@ -66,6 +66,40 @@ public final class Kana {
         return null;
     }
 
+    /** Format only the display. The saved turn, USB question and AI transcript stay unlabelled. */
+    public static Pages turn(Profile profile,Book.Turn t) {
+        // Use the stored mode even when viewing old AI replies in an offline session.
+        if (t.state==Book.State.DONE && (t.mode==Book.Mode.RELAY || t.mode==Book.Mode.MANUAL))
+            return dialogue(profile,t.question,t.answer);
+        return layout(profile,t.display());
+    }
+
+    public static boolean hasQuestion(String text) {
+        if (text==null) return false;
+        for (int i=0;i<text.length();i++) {
+            char c=text.charAt(i);
+            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c)) return true;
+        }
+        return false;
+    }
+
+    /** Also used for the manual confirmation so the preview and the saved page count agree. */
+    public static Pages dialogue(Profile profile,String question,String answer) {
+        if (hasQuestion(question)) {
+            try {
+                // Wrap both fields together: the reserved lower-right cell depends on the
+                // actual row, including lines consumed by the question and both labels.
+                return layout(profile,"Q: "+question+"\nA: "+answer);
+            } catch (IllegalArgumentException tooLarge) {
+                // Exceptionally expansive NFKC text on the phone or a 999-page custom
+                // layout can exceed the existing display limits. Keep the answer readable.
+                Pages only=layout(profile,answer);
+                return new Pages(profile,only.lines,only.replacements,true);
+            }
+        }
+        return layout(profile,answer);
+    }
+
     /** Conversion is explicit about loss. Spaces and empty interior rows are preserved. */
     public static Pages layout(Profile p, String input) {
         String text = full(input);
@@ -115,15 +149,17 @@ public final class Kana {
         }
         if (line.size()>0 || lines.isEmpty() || text.endsWith("\n")) lines.add(line.toByteArray());
         if (lines.size()>999*p.rows) throw new IllegalArgumentException("999 ページを超えました");
-        return new Pages(p,lines,replacements);
+        return new Pages(p,lines,replacements,false);
     }
 
     public static final class Pages {
         private final Profile profile;
         private final List<byte[]> lines;
         public final int count, replacements;
+        public final boolean questionOmitted;
         int width(){return profile.cols;}
-        Pages(Profile profile, List<byte[]> lines, int replacements) {
+        private Pages(Profile profile,List<byte[]> lines,int replacements,boolean questionOmitted) {
+            this.questionOmitted=questionOmitted;
             this.profile = profile;
             this.lines = lines;
             count = (lines.size()+profile.rows-1)/profile.rows;

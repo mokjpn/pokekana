@@ -32,7 +32,7 @@ public final class PlanHost {
         saved.submit(saved.ticket(false),"PRIVATE",false,Book.Mode.RELAY,fixture);
         return Book.restore(saved.id,image[0],b->image[0]=b,()->{});
     }
-    private static void switchTerminal(boolean history)throws Exception{
+    private static void switchTerminal(boolean history,int model)throws Exception{
         Book book=restored();
         Console port=new Console();
         AtomicInteger sent=new AtomicInteger();
@@ -51,7 +51,7 @@ public final class PlanHost {
             return history?"キハ ポプラ":"ドノ キ デスカ";
         },"Test",1,history,m->{throw new AssertionError(m);});
         try {
-            Protocol p=new Protocol(Profile.preset(Profile.OM53B),book,true,Book.Mode.RELAY,relay,null);
+            Protocol p=new Protocol(Profile.preset(model),book,true,Book.Mode.RELAY,relay,null);
             new Pump(p,port,(rawRx,a,b,c,d)->{},Wire.End.CRLF,Pump.AUTO).run(port);
             check(book.size()==3 && sent.get()==1 && relay.remaining()==0);
             System.err.println("turns="+sent.get());
@@ -60,8 +60,8 @@ public final class PlanHost {
     public static void main(String[]args)throws Exception{
         String mode=args[0];
         if(mode.equals("REOPEN_ON") || mode.equals("REOPEN_OFF")){
-            check(Boolean.getBoolean("terminal.ai2"));
-            switchTerminal(mode.equals("REOPEN_ON"));
+            int model=Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
+            switchTerminal(mode.equals("REOPEN_ON"),model);
             return;
         }
         Book book=Book.create(Book.newId(),"PB2",data->{},()->{});
@@ -69,12 +69,23 @@ public final class PlanHost {
         AtomicInteger calls=new AtomicInteger(),reports=new AtomicInteger();
         boolean web=mode.equals("WEB");
         boolean multi=mode.equals("HISTORY");
+        boolean edge=mode.equals("EDGE_GA")||mode.equals("EDGE_PA");
         DirectClient relay=new DirectClient((net,w)->{
             int number=calls.incrementAndGet();
             JSONObject body=PlanStream.question("MODEL",w,multi,web);
             int n=multi&&number==2?3:1;
             check(body.getJSONArray("input").length()==n);
-            check(body.getJSONArray("input").getJSONObject(n-1).getString("content").equals(number==1?"ハルノ ハナハ":"ガパ"));
+            JSONArray turns=body.getJSONArray("input");
+            String expected=(mode.equals("MAX_QA")||mode.equals("FULL"))?repeat("ガパ",24):edge?repeat("ガパ",Boolean.getBoolean("terminal.e5")?20:16):
+                    number==1?"ハルノ ハナハ":"ガパ";
+            check(turns.getJSONObject(n-1).getString("content").equals(expected));
+            if(n==3){
+                check(turns.getJSONObject(0).getString("content").equals("ハルノ ハナハ"));
+                check(turns.getJSONObject(1).getString("content").equals("ハルノ ハナハ サクラ デス。"));
+            }
+            if(edge)return repeat("ア",Boolean.getBoolean("terminal.e5")?35:27)+(mode.equals("EDGE_GA")?"ガパ":"パガ");
+            if(mode.equals("FULL"))return repeat("ガピグペボ",410).substring(0,Book.ANSWER_LIMIT);
+            if(mode.equals("MAX_QA"))return "ガパ。\r\nカンマ,アリ。\rオワリ";
             check(!body.getBoolean("store")&&body.getBoolean("stream"));
             if(web)return net.respond("dummy",body);
             if(mode.equals("SLOW"))check(port.waiting.await(6,TimeUnit.SECONDS));

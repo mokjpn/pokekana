@@ -79,11 +79,16 @@ final class Panels {
         if(i<0||a.book==null||i>=a.book.size())return;
         Book.Turn t=a.book.at(i);
         LinearLayout content=form();
-        label(content,"入力"); TextView q=k.text(t.question,16,INK,false);q.setTextIsSelectable(true);k.block(content,q,8);
-        label(content,"スマホに保存した返答");TextView answer=k.text(t.display(),16,INK,false);
-        answer.setTextIsSelectable(true);k.block(content,answer,8);
+        if(Kana.hasQuestion(t.question)){
+            label(content,"Q:  質問");
+            TextView q=k.text(t.question,17,INK,false);q.setTag("full-question");
+            q.setTextIsSelectable(true);k.block(content,q,6);
+        }
+        label(content,t.state==Book.State.DONE?"A:  回答":"状態");
+        TextView answer=k.text(t.display(),17,INK,false);answer.setTag("full-answer");
+        answer.setTextIsSelectable(true);k.block(content,answer,6);
         k.block(content,k.note("受付番号  "+t.ticket+"　"+(t.usb?"USB":"端末内")),12);
-        dialog("返答 "+(i+1),content).setNegativeButton("閉じる",null).show();
+        dialog("対話 "+(i+1)+" / "+a.book.size(),content).setNegativeButton("閉じる",null).show();
     }
 
     void profile() {
@@ -174,7 +179,8 @@ final class Panels {
             "PB2.BAS　RUN は 2400 bps、RUN 6 は 4800、RUN 7 は 9600。まずは 2400・CRLF・自動で試してください。"),2);
         else if(a.profile.hasTerminal())k.block(content,k.note(terminal+".BAS を使うには "+(e500?40:32)+"×4・カナ仮表に設定してください。"),2);
         CheckBox flow=new CheckBox(a);flow.setTag("usb-flow");flow.setTextSize(14);k.block(content,flow,0);
-        k.block(content,k.text("CMT 専用機器では対話できません。接続機器はこの会話の USB 由来の履歴を読めます。通信中は画面が点灯します。",13,DANGER,false),5);
+        k.block(content,k.text("CMT 専用機器では対話できません。接続機器はこの会話で USB から送った質問とその回答を読めます。通信中は画面が点灯します。",13,DANGER,false),5);
+        if(pb&&a.book.size()>0)k.block(content,k.note("保存した対話は RUN → 3 で読み返せます。以前のページも入れ替わります。"),3);
         CheckBox demonstration=new CheckBox(a);
         demonstration.setText(pb?"テスト用の長文デモ（"+terminal+" は TEST で長文、ほかはエコー。K1 は常に長文）":"テスト用に長いデモ応答を返す");
         demonstration.setTag("usb-demo");demonstration.setTextSize(14);
@@ -258,17 +264,18 @@ final class Panels {
     void confirmAnswer(Book.Turn t,String draft) {
         try {
             String answer=Book.manualAnswer(draft);
-            Kana.Pages preview=Kana.layout(a.profile,answer);
-            if(preview.replacements!=0)throw new IllegalArgumentException("この機種で表示できない文字があります");
+            if(Kana.layout(a.profile,answer).replacements!=0)throw new IllegalArgumentException("この機種で表示できない文字があります");
+            Kana.Pages preview=Kana.dialogue(a.profile,t.question,answer);
             new AlertDialog.Builder(a).setTitle("手動回答を保存しますか")
-                    .setMessage("質問　"+t.question+"\n\n回答　"+preview.count+" ページ\n"+answer
-                            +(t.usb?"\n\nUSB からこの回答を読めるようになります。再接続した場合は同じ会話で「5」を押してください。":""))
+                    .setMessage("Q: "+t.question+"\n\nA: "+answer+"\n\n"
+                            +(preview.questionOmitted?"表示上限のためポケコンには回答だけを表示します。":"質問と回答で ")+preview.count+" ページ"
+                            +(t.usb?"\n\nUSB からこの質問と回答を読めるようになります。再接続した場合は同じ会話で「5」を押してください。":""))
                     .setNegativeButton("編集に戻る",null).setPositiveButton("保存",(d,w)->a.finishAnswer(t,answer)).show();
         } catch(IllegalArgumentException invalid) { a.notice(invalid.getMessage()); }
     }
     void help(){
-        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.1")
-                .setMessage("AI 接続 → Continue with ChatGPT → モデルと送信上限（最大 100 回）を確認して有効化。新規の質問が 15 分なければ受付を終了します。プラン利用枠やクレジットを使います。履歴・Web 検索は初期状態でオフです。検索の出典はスマホで番号をタップ。WAIT が出たら 5。アプリを離れると自動対話と USB を停止します。\n\n① 会話を選び、機種名を押して桁数・行数と文字表を設定します。\n\n② デモでページをめくるか、入力を編集してエコーで表示を確認します。質問を押すと全文を読めます。\n\n③ FA-7 で PB-1000 は PB2.BAS、AI-1000＋OM-53B は AI2.BAS。どちらも 32×4・カナ仮表、2400 bps・CRLF・自動で 4 行を一括受信します。\n\n④ PC-E500 は E5.BAS（試作）と専用 15 ピン SIO 変換器。40×4・カナ仮表、1200 bps・CRLF・300 ms から試します。\n\n共通キー　1 質問、3 最新、2 次頁、8 前頁、4 と 6 で履歴、5 再表示、7 再受信、9 ページ情報、0 終了。文字化けしたら 7。切断後は同じ会話で再接続して 3。\n\n会話はアプリ内に保存され、ChatGPT の履歴とは同期しません。")
+        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.2-rc1")
+                .setMessage("AI 接続 → Continue with ChatGPT → モデルと送信上限（最大 100 回）を確認して有効化。新規の質問が 15 分なければ受付を終了します。プラン利用枠やクレジットを使います。履歴・Web 検索は初期状態でオフです。検索の出典はスマホで番号をタップ。WAIT が出たら 5。アプリを離れると自動対話と USB を停止します。\n\n① 会話を選び、機種名を押して桁数・行数と文字表を設定します。\n\n② AI・手動対話では Q: が質問、A: が回答です。ポケコンで 3 は最新、4・6 で前後の対話、2・8 でページ移動。スマホでは［全文を見る］で元の文章を読めます。\n\n③ FA-7 で PB-1000 は PB2.BAS、AI-1000＋OM-53B は AI2.BAS。どちらも 32×4・カナ仮表、2400 bps・CRLF・自動で 4 行を一括受信します。\n\n④ PC-E500 は E5.BAS（試作）と専用 15 ピン SIO 変換器。40×4・カナ仮表、1200 bps・CRLF・300 ms から試します。\n\n共通キー　1 質問、3 最新、2 次頁、8 前頁、4 と 6 で履歴、5 再表示、7 再受信、9 ページ情報、0 終了。文字化けしたら 7。更新後は同じ会話で再接続し、RUN → 3 で旧ページを入れ替えてください。\n\n会話はアプリ内に保存され、ChatGPT の履歴とは同期しません。")
                 .setNegativeButton("閉じる",null).setPositiveButton("ライセンス",(d,w)->{
                     String[] labels={"ポケかな (MIT)","USB ライブラリの表示","usb-serial-for-android (MIT)","HexDump (Apache-2.0)"};
                     String[] assets={"pokekana-MIT.txt","usb-serial-NOTICE.txt","usb-serial-MIT.txt","Apache-2.0.txt"};

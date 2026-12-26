@@ -20,7 +20,7 @@ public final class Protocol {
     }
 
     private Kana.Pages layout(Turn t) {
-        if (cached!=t) { pages=Kana.layout(profile,t.display()); cached=t; }
+        if (cached!=t) { pages=Kana.turn(profile,t); cached=t; }
         return pages;
     }
     private Frame error(String id,String code) { return new Frame('E',id,0,0,code); }
