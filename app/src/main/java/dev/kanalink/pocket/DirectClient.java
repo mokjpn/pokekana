@@ -25,6 +25,9 @@ final class DirectClient implements Book.Relay {
     private volatile boolean closed;
     private volatile String receipt="";
     String receipt(){return receipt;}
+    // A session has at most 100 answers. Never infer a search mode for older stored turns.
+    private final java.util.Set<String> plainTurns=ConcurrentHashMap.newKeySet();
+    boolean noSearch(String bookId,String ticket){return plainTurns.contains(bookId+ticket);}
     private PlanNet active;
     private Runnable abort;
 
@@ -47,7 +50,7 @@ final class DirectClient implements Book.Relay {
     @Override public int historyLimit(){return history;}
     String disclosure() {
         return "この質問"+(history>0?"と、同じ会話・入力元の直近 "+history+" 往復までの AI 履歴":"だけ")
-            +"を OpenAI に送ります。"+(web?"Web 検索オン。検索語が検索提供元にも渡ることがあります。":"")
+            +"を OpenAI に送ります。"+(web?"Web 検索オン（必要なときだけ）。検索語が検索提供元にも渡ることがあります。":"")
             +"ChatGPT プランの利用枠またはクレジットを使います。";
     }
     @Override public long holdMillis(){return 3800;}
@@ -71,10 +74,13 @@ final class DirectClient implements Book.Relay {
             try{
                 if(!job.stopped())text=generator.run(job,work);
                 if(job.stopped()||text==null)throw new Plan.Fault("AI 回答を確認できませんでした。");
-                if(web&&text!=null&&job.sources().isEmpty()){
+                if(web&&job.sources().isEmpty()&&!job.confirmedPlain()){
                     text=null;throw new Plan.Fault("検索結果の出典を確認できません。自動再送はありません。");
                 }
-                if(!job.stopped()&&text!=null)receipt=web?"Web 検索済み ・ 出典 "+job.sources().size()+" 件":
+                if(!job.stopped()&&web&&job.confirmedPlain()){
+                    plainTurns.add(work.id);
+                    receipt="検索なし ・ 通常回答";
+                }else if(!job.stopped()&&text!=null)receipt=web?"Web 検索済み ・ 出典 "+job.sources().size()+" 件":
                         job.withoutResponseType()?"回答を確認（種類指定なし）":"回答を確認";
             }
             catch(Exception e){

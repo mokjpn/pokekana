@@ -60,8 +60,8 @@ final class PlanPanel {
                 history.setOnCheckedChangeListener((v,on)->depth.setVisibility(on?View.VISIBLE:View.GONE));
                 k.block(col,k.note("オフならこの質問だけです。USB での履歴は機種間で共通です。長いときは古い往復から省きます。多く送るほど利用量が増えます。"),3);
                 CheckBox web=new CheckBox(a);web.setTag("plan-web");web.setTextSize(14);
-                web.setText("Web 検索して考える（結論・根拠・出典）");k.block(col,web,6);
-                k.block(col,k.note("対応モデル・プラン向け。毎回検索し、検索語が検索提供元に渡る場合があります。出典はスマホで開けます。検索や推論には時間と追加の利用枠がかかる場合があります。"),3);
+                web.setText("必要なときに Web 検索して考える");k.block(col,web,6);
+                k.block(col,k.note("あいさつなどは「検索なし」で回答できます。検索語が検索提供元に渡る場合があります。検索した回答は引用元を確認し、出典をスマホに表示します。検索や推論には時間と追加の利用枠がかかる場合があります。"),3);
                 k.block(col,k.text("質問を OpenAI に送信し、ChatGPT プランの利用枠またはクレジットを使います。USB 入力には接続時に別途確認があります。",14,DANGER,false),7);
                 k.block(col,k.note("アプリを離れるか会話を切り替えると自動対話はオフになります。"),6);
                 k.block(col,k.button("plan-activate","自動対話を有効にする",GREEN,WHITE,()->{

@@ -35,14 +35,31 @@ final class PlanSearch {
             String full=string(part,"text",MAX_TEXT);
             JSONArray annotations=part.optJSONArray("annotations");
             // The same content can arrive in delta, part.done, item.done and completed.
-            if(!full.contentEquals(text) || (annotations!=null&&annotations.length()>0))marks.clear();
+            require(annotations!=null||part.isNull("annotations"));
+            // An annotation may arrive before the first complete text. Never move it to changed text.
+            if((text.length()!=0&&!full.contentEquals(text)) || (annotations!=null&&annotations.length()>0))marks.clear();
             text=new StringBuilder(full);
             if(annotations!=null)for(int i=0;i<annotations.length();i++)cite(annotations.getJSONObject(i));
         }
     }
     private final SortedMap<Integer,Part> parts=new TreeMap<>();
     private final Set<Integer> omit=new HashSet<>();
-    private boolean searched;
+    // Tool availability is not tool use. Track each call, even if its final item is omitted.
+    private final Set<Integer> calls=new HashSet<>(), completed=new HashSet<>();
+    private final Map<Integer,String> itemIds=new HashMap<>();
+    private boolean sawCitation, plain;
+    boolean confirmedPlain(){return plain;}
+    private void identify(int i,JSONObject event,String key)throws Exception{
+        if(event.isNull(key))return;
+        String id=string(event,key,256);
+        String previous=itemIds.put(i,id);
+        require(previous==null||previous.equals(id));
+    }
+    private void call(int i,boolean done)throws Fault{
+        require(calls.size()<MAX_PARTS||calls.contains(i));
+        calls.add(i);
+        if(done)completed.add(i);
+    }
     private List<Source> links=Collections.emptyList();
     List<Source> sources(){return links;}
 
@@ -56,23 +73,39 @@ final class PlanSearch {
         return p;
     }
     private void item(int i,JSONObject value,boolean done)throws Exception{
-        if("web_search_call".equals(value.opt("type")) && done && "completed".equals(value.opt("status")))searched=true;
+        identify(i,value,"id");
+        if("web_search_call".equals(value.opt("type"))){
+            boolean ok="completed".equals(value.opt("status"));
+            if(done&&!ok)throw new Fault("Web 検索を完了できませんでした。自動再送はありません。");
+            call(i,done);
+        }
         if(!"message".equals(value.opt("type")) || !"assistant".equals(value.opt("role")) ||
                 "commentary".equals(value.opt("phase"))){omit.add(i);return;}
         if(!done)return;
         if(value.has("status"))require("completed".equals(value.opt("status")));
         JSONArray content=value.getJSONArray("content");
         require(content.length()<=MAX_PARTS);
-        for(int j=0;j<content.length();j++)part(i,j).whole(content.getJSONObject(j));
+        for(int j=0;j<content.length();j++){
+            Part p=part(i,j);
+            p.whole(content.getJSONObject(j));
+            if(!p.marks.isEmpty())sawCitation=true;
+        }
     }
     void event(String type,JSONObject e)throws Exception{
         switch(type){
-            case "response.web_search_call.completed":searched=true;break;
+            case "response.web_search_call.in_progress":case "response.web_search_call.searching":
+            case "response.web_search_call.completed":
+                int tool=index(e,"output_index");
+                identify(tool,e,"item_id");
+                call(tool,type.endsWith(".completed"));break;
             case "response.output_item.added":case "response.output_item.done":
                 item(index(e,"output_index"),e.getJSONObject("item"),type.endsWith(".done"));break;
             case "response.output_text.delta":case "response.output_text.done":
             case "response.output_text.annotation.added":case "response.content_part.done":
                 int i=index(e,"output_index");
+                identify(i,e,"item_id");
+                if(type.equals("response.output_text.annotation.added") &&
+                        "url_citation".equals(e.getJSONObject("annotation").opt("type")))sawCitation=true;
                 if(omit.contains(i))break;
                 Part p=part(i,index(e,"content_index"));
                 if(type.endsWith(".delta")){
@@ -82,11 +115,15 @@ final class PlanSearch {
                 else if(type.equals("response.content_part.done"))p.whole(e.getJSONObject("part"));
                 else{
                     String full=string(e,"text",MAX_TEXT);
-                    if(!full.contentEquals(p.text))p.marks.clear();
+                    if(p.text.length()!=0&&!full.contentEquals(p.text))p.marks.clear();
                     p.text=new StringBuilder(full);
                 }
+                if(!p.marks.isEmpty())sawCitation=true;
                 break;
-            default:break;
+            default:
+                if(type.startsWith("response.web_search_call."))
+                    throw new Fault("Web 検索の状態を確認できません。自動再送はありません。");
+                break;
         }
     }
     // Markers are assigned locally. Unannotated Markdown/URLs never become active links.
@@ -129,7 +166,8 @@ final class PlanSearch {
                 if("message".equals(value.opt("type"))&&!omit.contains(i))finalItems.add(i);
             }
         }
-        if(!searched)throw new Fault("Web 検索の完了を確認できません。検索なしの回答や自動再送は行いません。");
+        if(!completed.containsAll(calls)|| (calls.isEmpty()&&sawCitation))
+            throw new Fault("Web 検索の完了を確認できません。自動再送はありません。");
         List<Source> refs=new ArrayList<>();
         StringBuilder text=new StringBuilder();
         for(Map.Entry<Integer,Part> entry:parts.entrySet()){
@@ -137,12 +175,16 @@ final class PlanSearch {
             if(omit.contains(i)||(!finalItems.isEmpty()&&!finalItems.contains(i)))continue;
             text.append(render(entry.getValue(),refs));require(text.length()<=MAX_TEXT);
         }
-        if(refs.isEmpty())throw new Fault("Web 検索の引用元を確認できません。自動再送はありません。");
+        if(text.length()==0)throw new Fault("完了通知に表示できる回答本文がありません。自動再送はありません。");
+        if(!calls.isEmpty()&&refs.isEmpty())
+            throw new Fault(sawCitation?"検索済みですが引用と最終回答を照合できません。自動再送はありません。":
+                "検索済みですが回答の引用元が 0 件です。出典未確認のため本文を表示しません。自動再送はありません。");
         // Check once after joining parts and width normalization, before inserting real markers.
         String visible=Kana.full(text.toString()).replace("**","").replace('【','[').replace('】',']');
         if(visible.matches("(?is).*(https?:|www\\.|\\[\\d+\\]).*"))throw new Fault("本文中の出典を確認できません。");
         String answer=PlanStream.readable(visible.replace('\u0001','[').replace('\u0002',']'));
         links=Source.checked(refs,answer);
+        plain=calls.isEmpty()&&links.isEmpty();
         return answer;
     }
 }

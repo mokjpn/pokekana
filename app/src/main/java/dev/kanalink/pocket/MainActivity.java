@@ -410,6 +410,8 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     // Only the actual answer may contain citation links. A marker typed in a question is plain text.
     private void showReview(Book.Turn t,String kind,String status){
         reviewHeader.setVisibility(View.VISIBLE);
+        if(relay!=null&&t.state==Book.State.DONE&&t.sources.isEmpty()&&relay.noSearch(book.id,t.ticket))
+            kind+=" ・ 検索なし";
         origin.setText(kind+(t.sources.isEmpty()?"":" ・ Web 検索")+(status.isEmpty()?"":"\n"+status));
         origin.setTextColor(status.isEmpty()?SECONDARY:DANGER);
         boolean hasQuestion=Kana.hasQuestion(t.question);
@@ -459,7 +461,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
                 (usb.busy()?"AI 回答待ち  /  WAIT は 5 で確認":"AI 回答を待っています…"):relay.remaining()>0?"ChatGPT プラン使用中  /  "+relay.label:"プラン送信の受付終了");
         if(relay!=null){
             mode.append(relay.history>0?"\n履歴送信オン ・ 同じ会話と入力元の直近 "+relay.history+" 往復まで":"\n履歴送信オフ ・ この質問だけ");
-            if(relay.web)mode.append("\nWeb 検索オン ・ 結論と根拠を回答");
+            mode.append(relay.web?"\nWeb 検索オン ・ 必要なときだけ検索":"\nWeb 検索オフ");
         }
         mode.setTextColor(relay==null?GREEN:DANGER);
         hand.setText(answering?"質問を取消":manual?"エコーに戻る":"手動で対話");

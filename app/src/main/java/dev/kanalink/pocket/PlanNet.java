@@ -15,6 +15,7 @@ import static dev.kanalink.pocket.Plan.*;
 class PlanNet {
     static final int REQUEST_BYTES=65536;
     private PlanSearch search;
+    boolean confirmedPlain(){return search!=null&&search.confirmedPlain();}
     List<Source> sources(){return search==null?Collections.emptyList():search.sources();}
     interface Connection { HttpsURLConnection open(URL u) throws Exception; }
     private final Connection supplier;
@@ -82,7 +83,7 @@ class PlanNet {
             c.setConnectTimeout(8000);c.setReadTimeout(web?120000:inference?43000:14000);
             c.setRequestProperty("Accept",inference?"text/event-stream":"application/json");
             c.setRequestProperty("Accept-Encoding","identity");
-            c.setRequestProperty("User-Agent","KanaLink-Pocket/0.4.3-rc2 Android");
+            c.setRequestProperty("User-Agent","KanaLink-Pocket/0.4.3-rc3 Android");
             c.setRequestProperty("Cache-Control","no-store");
             if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
             if(data!=null){

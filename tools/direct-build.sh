@@ -67,14 +67,14 @@ PY
         -storetype PKCS12 -keystore "$vault/app.p12" -storepass:file "$vault/app.pass"
 fi
 [[ -f "$vault/app.pass" && -f "$vault/app.p12" ]] || { echo 'Missing key or password file. Restore your own backup.' >&2; exit 1; }
-apk="$out/pokekana-0.4.3-rc2.apk"
+apk="$out/pokekana-0.4.3-rc3.apk"
 "$bt/apksigner" sign --ks "$vault/app.p12" --ks-key-alias direct --ks-pass "file:$vault/app.pass" \
     --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$work/signed.apk" "$work/aligned.apk"
 "$bt/apksigner" verify --verbose --print-certs "$work/signed.apk" > "$out/verified.txt"
 "$bt/aapt2" dump badging "$work/signed.apk" > "$out/badging.txt"
 grep -E "Verified using v[23] scheme" "$out/verified.txt"
 grep -E '^package:|^uses-permission:|^launchable-activity:' "$out/badging.txt"
-grep -Fq "package: name='dev.kanalink.pocket.direct' versionCode='10' versionName='0.4.3-rc2'" "$out/badging.txt"
+grep -Fq "package: name='dev.kanalink.pocket.direct' versionCode='11' versionName='0.4.3-rc3'" "$out/badging.txt"
 grep -q "^launchable-activity: name='dev.kanalink.pocket.MainActivity'" "$out/badging.txt"
 test "$(grep -c '^uses-permission:' "$out/badging.txt")" -eq 1
 grep -q 'uses-permission: name=.android.permission.INTERNET' "$out/badging.txt"

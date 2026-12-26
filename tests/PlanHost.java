@@ -68,7 +68,7 @@ public final class PlanHost {
         Book book=Book.create(Book.newId(),"PB2",data->{},()->{});
         Console port=new Console();
         AtomicInteger calls=new AtomicInteger(),reports=new AtomicInteger();
-        boolean web=mode.equals("WEB");
+        boolean web=mode.startsWith("WEB");
         boolean multi=mode.equals("HISTORY");
         boolean edge=mode.equals("EDGE_GA")||mode.equals("EDGE_PA");
         DirectClient relay=new DirectClient((net,w)->{
@@ -77,7 +77,7 @@ public final class PlanHost {
             int n=multi&&number==2?3:1;
             check(body.getJSONArray("input").length()==n);
             JSONArray turns=body.getJSONArray("input");
-            String expected=(mode.equals("MAX_QA")||mode.equals("FULL"))?repeat("ガパ",24):edge?repeat("ガパ",Boolean.getBoolean("terminal.e5")?20:16):
+            String expected=mode.equals("WEB_PLAIN")?"コンニチハ":(mode.equals("MAX_QA")||mode.equals("FULL"))?repeat("ガパ",24):edge?repeat("ガパ",Boolean.getBoolean("terminal.e5")?20:16):
                     number==1?"ハルノ ハナハ":"ガパ";
             check(turns.getJSONObject(n-1).getString("content").equals(expected));
             if(n==3){
@@ -88,7 +88,7 @@ public final class PlanHost {
             if(mode.equals("FULL"))return repeat("ガピグペボ",410).substring(0,Book.ANSWER_LIMIT);
             if(mode.equals("MAX_QA"))return "ガパ。\r\nカンマ,アリ。\rオワリ";
             check(!body.getBoolean("store")&&body.getBoolean("stream"));
-            if(web)return net.respond("dummy",body);
+            if(web){check("auto".equals(body.getString("tool_choice")));return net.respond("dummy",body);}
             if(mode.equals("SLOW"))check(port.waiting.await(6,TimeUnit.SECONDS));
             String text=number==2?"ガパ。":"ハルノ ハナハ サクラ デス。";
             if(mode.equals("PAGES"))text=repeat("ア",Boolean.getBoolean("terminal.e5")?159:127)+"ガパ。";
@@ -102,7 +102,8 @@ public final class PlanHost {
             });
             return demo.respond("dummy",body);
         },"Offline",multi?5:1,multi?4:0,web,message->reports.incrementAndGet(),System::nanoTime,
-             ()->new PlanNet(url->new Local(url,200,null,SearchTest.verified())));
+             ()->new PlanNet(url->new Local(url,200,null,mode.equals("WEB_PLAIN")?complete("コンニチハ。"):
+                    mode.equals("WEB_MISSING")?SearchTest.completeWeb("completed","コタエ",new JSONArray()):SearchTest.verified())));
         try {
             int model=Boolean.getBoolean("terminal.vx4")?Profile.VX4:
                 Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
@@ -110,8 +111,10 @@ public final class PlanHost {
             new Pump(protocol,port,(rawRx,a,b,c,d)->{},Wire.End.CRLF,model==Profile.E500?300:Pump.AUTO).run(port);
             check(book.size()==(multi?2:1)&&!book.waiting());
             check(calls.get()==book.size());
-            if(web)check(book.at(0).sources.size()==1 && relay.receipt().contains("Web"));
-            check(reports.get()==(mode.equals("INCOMPLETE")?1:0));
+            if(mode.equals("WEB"))check(book.at(0).sources.size()==1 && relay.receipt().contains("Web"));
+            if(mode.equals("WEB_PLAIN"))check(book.at(0).sources.isEmpty()&&relay.receipt().contains("検索なし"));
+            if(mode.equals("WEB_MISSING"))check(book.at(0).state==Book.State.FAILED&&book.at(0).answer.isEmpty());
+            check(reports.get()==(mode.equals("INCOMPLETE")||mode.equals("WEB_MISSING")?1:0));
             System.err.println("turns="+book.size());
         }finally{relay.close();}
     }

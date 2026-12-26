@@ -67,7 +67,87 @@ public final class SearchTest {
         JSONArray notes=new JSONArray();
         for(int i=0;i<9;i++)notes.put(citation(URL+i,0,4));
         reject(()->parse(completeWeb("completed",RESULT,notes)));
-        System.out.println("PASS required search + annotations, complete/compact SSE, refusal, unsafe links, spoofed labels");
+        System.out.println("PASS optional search + required citations after tool use, complete/compact SSE, refusal, unsafe links, spoofed labels");
+    }
+    static void optional()throws Exception{
+        String plain=complete("コンニチハ。"), end=complete(null);
+        String hello=delta("コンニ")+delta("チハ。")+end;
+        for(String stream:new String[]{plain,hello,delta("コンニチハ。")+data(type("response.completed"))}){
+            PlanSearch p=new PlanSearch();
+            check(PlanStream.read(bytes(stream),p).equals("コンニチハ。"));
+            check(p.confirmedPlain()&&p.sources().isEmpty());
+        }
+        String started=data(type("response.web_search_call.in_progress").put("output_index",0));
+        String searching=data(type("response.web_search_call.searching").put("output_index",0));
+        String searched=data(type("response.web_search_call.completed").put("output_index",0));
+        String added=data(type("response.output_item.added").put("item",type("web_search_call").put("status","in_progress")));
+        String orphan=data(type("response.output_text.annotation.added").put("output_index",1)
+            .put("item_id","msg_A").put("annotation",citation(URL,0,4)));
+        String done=data(type("response.output_text.done").put("item_id","msg_A").put("output_index",1).put("text",RESULT));
+        check(parse(started+searching+searched+orphan+done+end).equals(RESULT+"[1]"));
+        check(parse(searched+done+orphan+end).equals(RESULT+"[1]"));
+        check(parse(added+verified()).equals(RESULT+"[1]"));
+        reject(()->parse(searched+orphan+done.replace("msg_A","msg_B")+end));
+        reject(()->parse(searched+done+orphan+done.replace(RESULT,"ベツノコタエ")+end));
+        reject(()->parse(started+data(type("response.web_search_call.completed").put("output_index",3))+plain));
+        reject(()->parse(data(type("response.web_search_call.failed"))+plain));
+        reject(()->parse(delta("コンニチハ。")));
+        reject(()->parse(complete("コタエ[1]")));
+        reject(()->parse(complete("コタエ HTTPS://example.org")));
+        reject(()->parse(complete("コタエ［１］")));
+        reject(()->parse(orphan+done+end));
+        for(String evidence:new String[]{started,searching,searched,added,orphan}){
+            PlanSearch p=new PlanSearch();
+            reject(()->PlanStream.read(bytes(evidence+plain),p));
+            check(!p.confirmedPlain()&&p.sources().isEmpty());
+        }
+        System.out.println("PASS plain greeting, compact completion, citation ordering, incomplete/failed call and orphan annotations");
+    }
+    static void modes()throws Exception{
+        for(boolean usb:new boolean[]{true,false})for(boolean history:new boolean[]{false,true}){
+            byte[][] storage={null};
+            Book b=Book.create(Book.newId(),"テスト",bytes->storage[0]=bytes,()->{});
+            b.submit(b.ticket(!usb),"シークレット",!usb,Book.Mode.RELAY,(w,c)->c.finish("ベツ"));
+            for(int i=0;i<4;i++)b.submit(b.ticket(usb),"モック"+i,usb,Book.Mode.RELAY,(w,c)->c.finish("コタエ"));
+            for(String test:new String[]{"OFF","AUTO","CITED","NONE","PENDING"}){
+                boolean web=!test.equals("OFF"),cited=test.equals("CITED"),plain=test.equals("AUTO");
+                boolean success=plain||cited||!web;
+                String body=cited?verified():test.equals("NONE")?completeWeb("completed","コンニチハ。",new JSONArray()):
+                    (test.equals("PENDING")?data(type("response.web_search_call.searching")):"")+complete("コンニチハ。");
+                AtomicInteger sent=new AtomicInteger();
+                AtomicReference<String> report=new AtomicReference<>("");
+                DirectClient d=new DirectClient((net,w)->{
+                    JSONObject post=PlanStream.question("demo",w,history,web);
+                    check(post.getJSONArray("input").length()==(history?9:1));
+                    check(!post.toString().contains("シークレット")&&!post.toString().contains("example.org"));
+                    check(!post.toString().contains("[1]")&&!post.toString().contains("検索なし"));
+                    check(post.has("tools")==web&&post.has("reasoning")==web);
+                    if(web)check(post.getString("tool_choice").equals("auto") && !post.getString("instructions").contains("必ずウェブを検索"));
+                    else check(!post.has("tool_choice"));
+                    return net.respond("fixture",post);
+                },"テスト",5,history?4:0,web,report::set,System::nanoTime,
+                ()->new PlanNet(url->{sent.incrementAndGet();return new Local(url,200,null,body);}));
+                try{
+                    int old=b.size();String id=b.ticket(usb);
+                    b.submit(id,"コンニチハ",usb,Book.Mode.RELAY,d);
+                    Book.Turn t=waitUntilDone(b,id);
+                    check(t.state==(success?Book.State.DONE:Book.State.FAILED));
+                    check(t.answer.equals(cited?"コタエ。[1]":success?"コンニチハ。":""));
+                    check(t.sources.size()==(cited?1:0));
+                    check(d.receipt().contains("検索なし")==plain);
+                    check(d.noSearch(b.id,id)==plain&&!d.noSearch(b.id,b.at(0).ticket));
+                    check(d.receipt().contains("検索済み")==cited);
+                    check(d.remaining()==(success?4:0));
+                    if(success)check(report.get().isEmpty());
+                    else check(report.get().contains("HTTP 200")&&report.get().contains(test.equals("NONE")?"引用元が 0 件":"検索の完了"));
+                    check(b.submit(id,"コンニチハ",usb,Book.Mode.RELAY,d)==t);
+                    check(sent.get()==1&&b.size()==old+1);
+                    Book copy=Book.restore(b.id,storage[0],bytes->{throw new AssertionError();},()->{});
+                    check(copy.at(old).answer.equals(t.answer)&&copy.at(old).state==t.state&&copy.at(old).sources.size()==t.sources.size());
+                } finally{d.close();}
+            }
+        }
+        System.out.println("PASS 20 phone/USB cases, history 0/4, off/auto/cited/missing/incomplete, no resubmission, reopen");
     }
     static Book.Turn waitUntilDone(Book book,String ticket)throws Exception{
         long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
@@ -110,7 +190,7 @@ public final class SearchTest {
             check(q.getJSONArray("input").getJSONObject(1).getString("content").equals(RESULT));
             JSONObject w=PlanStream.question("demo",work,true,true);
             check(w.getJSONArray("tools").length()==1&&w.getJSONArray("tools").getJSONObject(0).getString("type").equals("web_search"));
-            check(w.getString("tool_choice").equals("required")&&w.getJSONObject("reasoning").getString("effort").equals("medium"));
+            check(w.getString("tool_choice").equals("auto")&&w.getJSONObject("reasoning").getString("effort").equals("medium"));
             check(!w.getBoolean("store")&&w.getBoolean("stream")&&!w.has("background")&&!w.has("previous_response_id"));
         } finally {d.close();}
         System.out.println("PASS local citation storage, old snapshot upgrade, no source leakage to next request");
@@ -170,6 +250,6 @@ public final class SearchTest {
         System.out.println("PASS 100 unique prompts, 101st blocked, duplicate and 15-minute idle limit, recent full-pair byte cap");
     }
     public static void main(String[]args)throws Exception{
-        streams();stored();sustained();System.out.println("PASS "+count+" web and session checks, offline");
+        streams();optional();stored();modes();sustained();System.out.println("PASS "+count+" web and session checks, offline");
     }
 }

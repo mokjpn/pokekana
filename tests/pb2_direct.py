@@ -29,6 +29,8 @@ first="ﾊﾙﾉ ﾊﾅﾊ"
 short="ﾊﾙﾉ ﾊﾅﾊ ｻｸﾗ ﾃﾞｽ｡"
 for mode in ("SHORT","NO_HEADER"):
     pair(run(mode,[],"HQ")[-1],first,short)
+pair(run("WEB_PLAIN",["3"],"HQL","ｺﾝﾆﾁﾊ")[-1],"ｺﾝﾆﾁﾊ","ｺﾝﾆﾁﾊ｡")
+assert run("WEB_MISSING",[],"HQ")[-1][0].startswith("ERR 10")
 web=run("WEB",["6","4","7"],"HQFBG")
 assert web[-1]==web[-2]==web[-3]==web[-4]
 pair(web[-1],first,"ｺﾀｴ｡[1]")
