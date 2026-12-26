@@ -36,10 +36,15 @@ USB ライブラリの [上流の MIT 本文](https://github.com/mik3y/usb-seria
 
 ## OpenAI との接続と商標
 
-このプロジェクトは利用者自身の Android 端末上で動作するオープンソースのクライアントです。プラン利用は対象の Responses API 推論に限られ、ChatGPT の既存スレッドやアカウント文脈にはアクセスしません。サインインとプラン利用には OpenAI の利用条件やアカウントの権限が適用されます。コードの MIT ライセンスから、外部サービスの利用権や商標の使用許可が得られるわけではありません。ログインやモデル、検索、利用枠は対象アカウント・ワークスペースの許可とサービスの最新条件に従います。全プランでの利用や検索を保証しません。
+「ポケかな 接続」は利用者自身の Android 端末で動作する非公式のオープンソースクライアントです。**Sign in with ChatGPT（SIWC）の利用に、開発者への支払いや有料版への変更は不要です。** 対象の ChatGPT プラン、利用枠またはクレジットが必要です。モデルや検索はアカウント・ワークスペースの許可にもよります。既存の ChatGPT スレッドやアカウントの文脈にはアクセスしません。
 
-この構成は、本人の端末で動作し、利用者ごとに公式の動的登録を行う公開ソース向けの方式です。発行されたクライアント ID、ホスト識別子、トークン、署名鍵を他の利用者に配布しません。署名済み APK を提供する場合は、同じ版のソースを明示し、公開時点のプレビュー条件、利用状況の表示、認証ボタンと商標の扱いを再確認します。有料アプリやリモートホスティングには、提供元が概要ページで関心表明フォームを案内しています。公式の概要と最新の条件を確認してください。
+利用者は自分の端末でサインインし、自分が許可したこのアプリの質問に限って対象の Responses API 推論を使います。プランやトークンの共用・販売、他人の依頼の処理、制限回避のためのアカウント切替、他のツール向けの汎用 API 中継には使えません。クライアント ID、ホスト識別子、トークン、署名鍵を他の利用者に配布しません。初回起動前に [プライバシー通知](PRIVACY.md) を確認してください。
 
+自作部分の MIT は、SIWC 自体の再許諾、OpenAI のサービス利用権や商標の使用許可を与えません。rc4 のビルドは公開仕様に沿う Java 実装を使い、依存物に OpenAI の Devkit は含みません。[Devkit ライセンス v1.0](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/main/LICENSE) は対象コード・文書とその改変物を非商用目的に限定し、独立に書いたソフトウェアがインターフェースを利用するだけでは改変物にならないと定めています。無償提供だけで非商用とは判定できません。Devkit 由来のファイルや記述を取り込む場合は、再配布の可否と条件を改めて確認してください。
+
+署名済み APK を提供する場合は同じ版のソースと通知を示し、公開時点のプレビュー条件、利用状況の表示、認証ボタンと商標の扱いを再確認します。有料アプリやリモートホスティングについては公式の概要ページにある関心表明フォームを参照し、提供前に適用条件を確認してください。
+
+- OpenAI [SIWC 利用条件（2026 年 11 月 4 日発効）](https://openai.com/policies/sign-in-with-chatgpt-terms/) ・ [サービス規約](https://openai.com/policies/service-terms/) ・ [クイックスタート](https://developers.openai.com/siwc/quickstart) ・ [登録と解除](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 - OpenAI 公式 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) ・ [認証](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) ・ [モデルと推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) ・ [制限事項](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 - OpenAI [利用規約](https://openai.com/policies/terms-of-use/) ・ [使用に関するポリシー](https://openai.com/policies/usage-policies/) ・ [プライバシー](https://openai.com/policies/privacy-policy/) ・ [プラン利用画面の指針](https://developers.openai.com/siwc/ui-ux-guidelines) ・ [ブランド指針](https://openai.com/brand/)
 - Android 公式 [アプリ署名](https://developer.android.com/studio/publish/app-signing) ・ [USB ホスト](https://developer.android.com/develop/connectivity/usb/host) ・ [Android Keystore](https://developer.android.com/privacy-and-security/keystore)
