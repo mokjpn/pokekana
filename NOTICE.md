@@ -2,7 +2,7 @@
 
 ## 自作部分
 
-Android アプリ、PB2.BAS、AI2.BAS、E5.BAS、転送ツール、テスト、説明書の自作部分は [MIT License](LICENSE) で提供します。著作権表示と許諾文を残してください。再配布時は以下の外部ライブラリの条件も個別に確認してください。
+Android アプリ、PB2.BAS、AI2.BAS、E5.BAS、VX4.BAS、転送ツール、テスト、説明書の自作部分は [MIT License](LICENSE) で提供します。著作権表示と許諾文を残してください。再配布時は以下の外部ライブラリの条件も個別に確認してください。
 
 ## 依存関係
 
@@ -17,7 +17,7 @@ Android アプリ、PB2.BAS、AI2.BAS、E5.BAS、転送ツール、テスト、�
 
 ## OpenAI との接続と商標
 
-このプロジェクトは各自が自分の端末でビルド・使用するオープンソースのクライアントです。サインインとプラン利用には OpenAI の利用条件やアカウントの権限が適用されます。コードの MIT ライセンスから、外部サービスの利用権や商標の使用許可が得られるわけではありません。有料サービス化やリモートホスティングを行う場合は事前に提供元の最新条件を確認してください。
+このプロジェクトは各自が自分の端末でビルド・使用するオープンソースのクライアントです。プラン利用は対象の Responses API 推論に限られ、ChatGPT の既存スレッドやアカウント文脈にはアクセスしません。サインインとプラン利用には OpenAI の利用条件やアカウントの権限が適用されます。コードの MIT ライセンスから、外部サービスの利用権や商標の使用許可が得られるわけではありません。有料サービス化やリモートホスティングを行う場合は事前に提供元の最新条件を確認してください。
 
 - OpenAI 公式 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) ・ [認証](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) ・ [モデルと推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) ・ [制限事項](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 - Android 公式 [USB ホスト](https://developer.android.com/develop/connectivity/usb/host) ・ [Android Keystore](https://developer.android.com/privacy-and-security/keystore)

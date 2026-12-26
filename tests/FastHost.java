@@ -33,7 +33,8 @@ public final class FastHost {
         boolean waiting=mode.equals("WAIT");
         Book.Mode kind=waiting?Book.Mode.MANUAL:Book.Mode.valueOf(mode);
         Console port=new Console();
-        int model=Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
+        int model=Boolean.getBoolean("terminal.vx4")?Profile.VX4:
+                Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
         Protocol protocol=new Protocol(Profile.preset(model),book,true,kind,null,null);
         new Pump(protocol,port,(rawRx,rx,tx,bad,late)->{
             // Model a human finishing a reply on the phone after the first poll.

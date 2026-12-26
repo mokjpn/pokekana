@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Run PB2.BAS, AI2.BAS or E5.BAS statements. No ROM/CPU timing or physical serial port."""
+"""Run PB2.BAS, AI2.BAS, E5.BAS or VX4.BAS statements. No ROM/CPU timing or physical serial port."""
 import ast
+import hashlib
 import os
 from functools import lru_cache
 import operator
@@ -12,16 +13,18 @@ import sys
 
 ROOT=Path(__file__).resolve().parent.parent
 TERMINAL=os.getenv("KANALINK_TERMINAL","PB2")
-assert TERMINAL in ("PB2","AI2","E5")
+assert TERMINAL in ("PB2","AI2","E5","VX4")
 AI=TERMINAL=="AI2"
 E5=TERMINAL=="E5"
+VX=TERMINAL=="VX4"
 WIDTH=40 if E5 else 32
-JAVA_ARGS=["java","-ea","-Dterminal.ai2="+str(AI).lower(),"-Dterminal.e5="+str(E5).lower()]
+JAVA_ARGS=["java","-ea","-Dterminal.ai2="+str(AI).lower(),"-Dterminal.e5="+str(E5).lower(),
+           "-Dterminal.vx4="+str(VX).lower()]
 source=(ROOT/"terminal"/(TERMINAL+".BAS")).read_bytes()
 if E5:
     assert all(op not in source for op in (b"TIME$",b"CALL",b"POKE",b"CLEAR",b"LINE INPUT",b" MOD "))
     assert b'OPEN "COM:1200,N,8,1,A,L,&H1A,N,N" AS #1' in source
-if AI:
+if AI or VX:
     assert all(op not in source for op in (b"TIME$",b"DATE$",b"CALL",b"POKE",b"CLEAR",b"SYSTEM"))
     assert b'OPEN "COM0:5,N,8,1,N,N,N,N,N" AS #1' in source
 assert source.endswith(b"\r\n") and source.count(b"\n")==source.count(b"\r\n")
@@ -101,7 +104,7 @@ class PB:
     def evaluate(self,a):
         if isinstance(a,ast.Name):
             if a.id=="TIMEd":
-                assert not AI
+                assert not (AI or VX)
                 self.ticks+=1
                 return f"11:22:{self.ticks%60:02d}"
             if a.id=="INKEYd":
@@ -138,9 +141,10 @@ class PB:
         k=name.replace("$","d")
         if k.endswith("d"):
             assert isinstance(value,str) and len(value)<=(254 if E5 else 255)
+            if VX and len(name)==2: assert len(value)<=30,name  # A$..Z$ are short on this model
             total=sum(len(t)+1 for t in self.values.values() if isinstance(t,str))
             self.peak=max(self.peak,total+len(value)+1)
-            assert E5 or self.peak<=1024
+            assert E5 or self.peak<=(512 if VX else 1024), self.peak
         self.values[k]=value
 
     def run(self):
@@ -245,6 +249,27 @@ def check(label,keys,ops,turns=1,mode="ECHO",damage=None,start=1):
 
 
 def self_test():
+    if VX:
+        assert len(source)==3401 and len(lookup)==102 and b"\x1a" not in source
+        # Match the exact ASCII LOAD streams in docs/VX4.md. Neither test uses a port.
+        trial=b'10 PRINT "VX4"\r\n20 END\r\n\x1a'
+        assert hashlib.sha256(trial).hexdigest()=="faa76d4791ebc5217777774052f312bd1e04aaba40bc6f0bb528a00b45d3e04f"
+        assert hashlib.sha256(source+b"\x1a").hexdigest()=="1b00338e1c97d39a4409d790d990988171b7d2678b02cb3a552a3f2474a31595"
+        sim=check("RUN 2 no question",[],"H",0,start=2)
+        assert sim.frames==[b"K2HA!\r\n"] and sim.screen[0]=="VX4 LINK OK"
+        for bad in (b"",b"K2TZ123456789ABC!\r\n",b"K2TA1!\r\n",b"K2PA123456789ABC001001001X!\r\n"):
+            sim=PB([],lambda f:bad,start=2).run()
+            assert sim.screen[0]=="LINK" and sim.frames==[b"K2HA!\r\n"] and sim.port is None
+        sim=PB([],lambda f:b"K2EA11!\r\n",start=2).run()
+        assert sim.screen[0]=="ERR 11" and sim.port is None
+        print("OK  VX4 probe stops on silence, wrong tag, length, reply type, E11")
+        # Fill both slots, reload, walk the boundaries, then ask a maximum-length question.
+        many=check("two-slot stress",list("3227446632")+["1","ｶﾞ"*48,"1"]+list("4263380"),
+                   "LGGGBBFFLGHQBGFLL",turns=2,mode="PAGES")
+        assert many.screens[-1][0]=="ｶﾞ"*16
+        edit=check("long edit buffers",["1","A"*253,"9","ｶﾞ"*48,"4","A"*254,"9","1","0"],"HQ")
+        assert edit.frames[1][19:115]==bytes.fromhex("B6DE"*48)
+        assert sum(s[0]=="MAX 96" for s in edit.screens)==2
     pb=check("both history boundaries",["1","TEST","1","2","6","6","9","4","8","4","0"],
              "HQGFFBB",mode="DEMO")
     assert pb.screens[3]==pb.screens[4]==pb.screens[5]==pb.screens[7]
@@ -270,10 +295,10 @@ def self_test():
     if E5:
         pb=check("E5 comma and voiced edge",["1","A,B"+"X"*36+"ｶﾞ","1","0"],"HQ")
         assert pb.screens[-1][:2]==("A､B"+"X"*36+" ","ｶﾞ")
-    for line in ([1] if AI or E5 else [1,5,6,7]):
+    for line in ([1] if AI or E5 or VX else [1,5,6,7]):
         pb=check("max question RUN "+str(line),["1","ｶﾞ"*48,"1","0"],"HQ",start=line)
         assert len(pb.frames[-1])==214 and pb.screens[-1][2]=="ｶﾞ"*(48-WIDTH)
-    pb=check("five full pages plus Q/A",list("322222888880"),"LGGGGGGGG",mode="PAGES")
+    pb=check("five full pages plus Q/A",list("322222888880"),"L"+"G"*(9 if VX else 8),mode="PAGES")
     assert pb.screens[1:]==pb.screens[:0:-1] and len(pb.screens)==12
     assert all(len(screen[3])==WIDTH-1 for screen in pb.screens[1:6])
     shown="".join(row.rstrip() for screen in pb.screens[1:7] for row in screen)
@@ -295,7 +320,7 @@ def self_test():
         assert pb.frames[1]==pb.frames[2] and pb.screens[-1][0]=="ABC123"
     pb=check("printable fault + 7",["1","ABC123","1","7","0"],"HQG",damage=lambda b:b[:25]+b"Z"+b[26:])
     assert pb.screens[-2][0]=="ZBC123" and pb.screens[-1][0]=="ABC123"
-    if AI or E5:
+    if AI or E5 or VX:
         # No response to the handshake. Counted EOF poll must end locally, without Q or automatic resend.
         sim=PB(["1","0"],lambda f:b"").run()
         assert sim.ticks==0 and sim.polls==1001 and sim.frames==[b"K2HA!\r\n"]

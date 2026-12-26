@@ -15,6 +15,6 @@ java -ea -cp "$DIRECT_TEST_CP" dev.kanalink.pocket.SearchTest
 if [[ "$#" = 1 && "$1" = "--loopback" ]]; then
     java -ea -cp "$DIRECT_TEST_CP" dev.kanalink.pocket.CallbackTest
 fi
-for terminal in PB2 AI2 E5; do
+for terminal in PB2 AI2 E5 VX4; do
   KANALINK_TERMINAL="$terminal" python3 -B tests/pb2_direct.py
 done

@@ -81,7 +81,7 @@ public final class FastTest {
         String id=b.ticket(true);
         String body=text(unhex("B6DECADF"));
         String ask=question(id,body);
-        for(Profile p:new Profile[]{Profile.preset(0),new Profile(6,32,4,false,""),new Profile(4,31,4,false,""),
+        for(Profile p:new Profile[]{Profile.preset(1),new Profile(6,32,4,false,""),new Profile(4,31,4,false,""),
                 new Profile(4,32,4,true,""),new Profile(4,32,3,false,"")}) {
             expect(exchange(new Protocol(p,b,true,Book.Mode.ECHO,null,null),ask).equals("K2EB11!\r\n"));
         }
@@ -135,7 +135,7 @@ public final class FastTest {
         String[] old={"VX-4","Z-1GR","FX-890P","Z-1","PB-1000","AI-1000","PC-E500","PC-E200","カスタム"};
         for(int i=0;i<old.length;i++){
             Profile p=Profile.preset(i);
-            expect(old[i].equals(p.name()) && p.supportsK2()==(i==4||i==6));
+            expect(old[i].equals(p.name()) && p.supportsK2()==(i==0||i==4||i==6));
         }
         Profile p=Profile.preset(Profile.OM53B);
         expect(p.supportsK2() && p.name().equals("AI-1000＋OM-53B") && p.terminal().equals("AI2"));
@@ -145,6 +145,8 @@ public final class FastTest {
         String map="";
         for(int i=161;i<=223;i++)map+=Integer.toHexString(i);
         for(Profile wrong:new Profile[]{Profile.preset(5),new Profile(9,31,4,false,""),
+                     new Profile(0,31,4,false,""),new Profile(0,32,3,false,""),
+                     new Profile(0,32,4,true,""),new Profile(0,32,4,false,map),
                      new Profile(9,32,3,false,""),new Profile(9,32,4,true,""),new Profile(9,32,4,false,map)})
             expect(exchange(new Protocol(wrong,b,true,Book.Mode.ECHO,null,null),ask).equals("K2EB11!\r\n"));
         expect(b.size()==0);
@@ -217,6 +219,20 @@ public final class FastTest {
         public void close(){closed=true;}
     }
     static void pump() throws Exception {
+        // RUN 2 exchanges only a ticket, leaving the conversation empty.
+        Profile vx=Profile.preset(Profile.VX4);
+        expect(vx.name().equals("VX-4") && vx.terminal().equals("VX4") && vx.supportsK2());
+        Book clean=book();
+        String tid=clean.ticket(true);
+        Protocol link=new Protocol(vx,clean,true,Book.Mode.ECHO,null,null);
+        Port probe=new Port("K2HA!\r\n");
+        List<String> samples=new ArrayList<>();
+        new Pump(link,probe,(raw,r,t,x,y)->samples.add(raw+"/"+r+"/"+t),End.CRLF,Pump.AUTO).run(probe);
+        expect(probe.closed && samples.get(samples.size()-1).equals("7/1/1"));
+        expect(clean.size()==0 && tid.equals(clean.ticket(true)));
+        expect(probe.writes.equals(Collections.singletonList("K2TA"+tid+"!\r\n")));
+        expect(probe.waits.equals(Collections.singletonList(100)));
+        System.out.println("OK  VX4 RUN 2 CRLF 7 bytes, H/T only, no stored question");
         // The direct-mode preflight in docs/E500.md never creates a turn.
         Book test=book();
         String ticket=test.ticket(true);
@@ -285,7 +301,7 @@ public final class FastTest {
     }
     public static void main(String[] args) throws Exception {
         parser();conversations();om53b();screen(Profile.preset(4));screen(Profile.preset(Profile.OM53B));
-        screen(Profile.preset(Profile.E500));pump();compare();
+        screen(Profile.preset(Profile.E500));screen(Profile.preset(Profile.VX4));pump();compare();
         System.out.println("PASS K2 "+assertions+" checks");
     }
 }

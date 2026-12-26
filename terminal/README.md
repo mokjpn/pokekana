@@ -1,4 +1,8 @@
-# PB2.BAS / AI2.BAS の転送
+# BASIC の転送
+
+**CASIO VX-4** は [VX4 専用の手順](../docs/VX4.md) を参照してください。以下の FA-7、libusb の専用ツールやメモリー設定は適用しません。
+
+## PB2.BAS / AI2.BAS
 
 **SHARP PC-E500 は [E5 専用手順](../docs/E500.md) を参照してください。** 以下は FA-7 を使う CASIO 2 機種専用です。
 

@@ -312,7 +312,7 @@ public class CoreTest {
         relay.last.finish(a);
         String local=writing.submit(writing.ticket(false),"PRIVATE",false,Mode.ECHO,null).ticket;
         Book b=Book.restore(writing.id,store.bytes,x->{throw new AssertionError("read changed history");},()->{});
-        for(int model:new int[]{Profile.PB1000,Profile.OM53B,Profile.E500}) {
+        for(int model:new int[]{Profile.PB1000,Profile.OM53B,Profile.E500,Profile.VX4}) {
             Profile p=Profile.preset(model);
             for(Mode current:Mode.values()) {
                 Protocol view=new Protocol(p,b,true,current,null,null);

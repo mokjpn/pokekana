@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""PB2, AI2 and E5 through the production DirectClient. No network or attached serial device."""
-from pb2 import Java, PB, ROOT, JAVA_ARGS, TERMINAL, WIDTH
+"""PB2, AI2, E5 and VX4 through the production DirectClient. No network or attached serial device."""
+from pb2 import Java, PB, ROOT, JAVA_ARGS, TERMINAL, WIDTH, VX
 import subprocess
 import os
 
@@ -58,10 +58,10 @@ for mode,edge in (("EDGE_GA","ｶﾞﾊﾟ"),("EDGE_PA","ﾊﾟｶﾞ")):
     assert pages[2][3].rstrip()=="A: "+"ｱ"*(WIDTH-5)
     assert pages[3][0]==edge and not any(pages[3][1:])
 
-# 96 bytes of Q and 2,048 voiced characters of A. A three-slot cache must
-# keep the two preceding pages and fetch all older pages on the way back.
+# 96 bytes of Q and 2,048 voiced characters of A. Keep the current page
+# and one (VX4) or two (other machines) previous pages on the way back.
 count=34 if WIDTH==32 else 27
-full=run("FULL","2"*(count-1)+"8"*(count-1),"HQ"+"G"*(2*count-4),q)[2:]
+full=run("FULL","2"*(count-1)+"8"*(count-1),"HQ"+"G"*(2*count-1-(2 if VX else 3)),q)[2:]
 assert len(full)==2*count-1 and full==full[::-1]
 assert all(len(page[3])<WIDTH for page in full)
 assert all(not row.startswith(("ﾞ","ﾟ")) for page in full for row in page)

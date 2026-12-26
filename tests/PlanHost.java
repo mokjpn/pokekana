@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.*;
 import org.json.*;
 import static dev.kanalink.pocket.PlanTest.*;
 
-/** Pipes exercise the production PB2, AI2 and E5 protocol and completion path. Only the TLS connection is a fixture. */
+/** Pipes exercise the production PB2, AI2, E5 and VX4 protocol and completion path. Only the TLS connection is a fixture. */
 public final class PlanHost {
     static final class Console implements Pump.Port,Pump.Clock {
         long now;
@@ -60,7 +60,8 @@ public final class PlanHost {
     public static void main(String[]args)throws Exception{
         String mode=args[0];
         if(mode.equals("REOPEN_ON") || mode.equals("REOPEN_OFF")){
-            int model=Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
+            int model=Boolean.getBoolean("terminal.vx4")?Profile.VX4:
+                Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
             switchTerminal(mode.equals("REOPEN_ON"),model);
             return;
         }
@@ -103,7 +104,8 @@ public final class PlanHost {
         },"Offline",multi?5:1,multi?4:0,web,message->reports.incrementAndGet(),System::nanoTime,
              ()->new PlanNet(url->new Local(url,200,null,SearchTest.verified())));
         try {
-            int model=Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
+            int model=Boolean.getBoolean("terminal.vx4")?Profile.VX4:
+                Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
             Protocol protocol=new Protocol(Profile.preset(model),book,true,Book.Mode.RELAY,relay,null);
             new Pump(protocol,port,(rawRx,a,b,c,d)->{},Wire.End.CRLF,model==Profile.E500?300:Pump.AUTO).run(port);
             check(book.size()==(multi?2:1)&&!book.waiting());

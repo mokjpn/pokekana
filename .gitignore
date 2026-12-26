@@ -58,3 +58,20 @@ secrets/
 *.pcap*
 *.bak
 *~
+# Physical-device dumps, prepared wire streams and private trial recordings
+*.rom
+*.ROM
+*.bin
+*.img
+*.pbf
+*.ram
+*.dmp
+*.wav
+*.mp4
+*.mov
+*.heic
+*.ndjson
+*.jsonl
+*.der
+*.crt
+*.mobileprovision

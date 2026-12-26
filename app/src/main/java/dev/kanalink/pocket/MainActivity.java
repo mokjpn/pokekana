@@ -185,7 +185,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
             String k="machine."+index+".";
             return new Profile(index,prefs.getInt(k+"cols",d.cols),prefs.getInt(k+"rows",d.rows),
                     prefs.getBoolean(k+"roman",false),prefs.getString(k+"map",""));
-        } catch(RuntimeException invalid){return Profile.preset(0);}
+        } catch(RuntimeException invalid){return Profile.preset(Profile.CUSTOM);}
     }
     void use(Profile p) {
         if(usb.busy())return;

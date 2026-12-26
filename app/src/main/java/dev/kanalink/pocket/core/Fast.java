@@ -6,7 +6,7 @@ import java.util.Arrays;
 import static dev.kanalink.pocket.core.Wire.*;
 
 /**
- * K2 is a single-line 32×4 PB2 / AI2 or 40×4 E5 screen transfer. Only the USB host translates
+ * K2 is a single-line 32×4 PB2 / AI2 / VX4 or 40×4 E5 screen transfer. Only the USB host translates
  * between pocket bytes and the existing conversation operations. No charset
  * decoder on the wire: ISO-8859-1 is just a reversible byte container.
  */

@@ -1,6 +1,6 @@
 # Android アプリのビルド
 
-[ポケかな](../README.md) のバージョン 0.4.2-rc1 を、macOS または Linux でビルドします。SDK 付属のコマンドを使う構成です。この版のソースを展開し、`app/` と `tools/` があるディレクトリで実行してください。
+[ポケかな](../README.md) のバージョン 0.4.3-rc1 を、macOS または Linux でビルドします。SDK 付属のコマンドを使う構成です。この版のソースを展開し、`app/` と `tools/` があるディレクトリで実行してください。
 
 ## 1. 必要なもの
 
@@ -26,8 +26,9 @@ python3 --version
 
 | 項目 | 値 |
 | --- | --- |
-| 出力 | `build/direct/pokekana-0.4.2-rc1.apk` |
+| 出力 | `build/direct/pokekana-0.4.3-rc1.apk` |
 | アプリ ID | `dev.kanalink.pocket.direct` |
+| バージョン | `0.4.3-rc1`（versionCode 9） |
 | API レベル | 最小 26、対象 35 |
 | 宣言する権限 | `android.permission.INTERNET`。USB は接続機器ごとに許可 |
 | 署名の確認 | `build/direct/verified.txt` |
@@ -40,7 +41,7 @@ python3 --version
 APK を自分のスマートフォンへ移して開き、Android の案内に従います。一時的に「この提供元を許可」を使ったら、導入後に戻してください。ADB を使う場合は、信頼できる PC に対象の端末だけをつないでから次を実行します。
 
 ```sh
-adb install -r build/direct/pokekana-0.4.2-rc1.apk
+adb install -r build/direct/pokekana-0.4.3-rc1.apk
 ```
 
 **すでに同じアプリ ID の別署名版があると、上書きできません。** 同じ鍵を使うか、既存のアプリを保ったまま別の端末で試してください。アンインストールやデータ消去をすると端末内の会話と認証情報を失います。USB デバッグは導入後にオフにできます。
