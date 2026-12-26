@@ -177,7 +177,7 @@ class PB:
                     if E5: assert self.port=="COM:1200,N,8,1,A,L,&H1A,N,N"
                     else: assert re.fullmatch("COM0:[567],N,8,1,N,N,N,N,N",self.port)
                     self.opened.append(self.port)
-                elif s=="CLOSE #1":
+                elif s==("CLOSE" if VX else "CLOSE #1"):
                     assert self.port
                     self.port=None
                 elif s=="PRINT #1,F1$":
@@ -250,11 +250,14 @@ def check(label,keys,ops,turns=1,mode="ECHO",damage=None,start=1):
 
 def self_test():
     if VX:
-        assert len(source)==3401 and len(lookup)==102 and b"\x1a" not in source
+        assert len(source)==3398 and len(lookup)==102 and b"\x1a" not in source
         # Match the exact ASCII LOAD streams in docs/VX4.md. Neither test uses a port.
+        # The single open file belongs to this program. Do not require a channel on VX4 CLOSE.
+        assert source.count(b"CLOSE")==1 and b":CLOSE:END\r\n" in source
+        assert not any(n!=82 for n,s in inst if s=="CLOSE")
         trial=b'10 PRINT "VX4"\r\n20 END\r\n\x1a'
         assert hashlib.sha256(trial).hexdigest()=="faa76d4791ebc5217777774052f312bd1e04aaba40bc6f0bb528a00b45d3e04f"
-        assert hashlib.sha256(source+b"\x1a").hexdigest()=="1b00338e1c97d39a4409d790d990988171b7d2678b02cb3a552a3f2474a31595"
+        assert hashlib.sha256(source+b"\x1a").hexdigest()=="e4a28b5970b310cb78c6e6932de3c48ba66c95235000cbb68f7a4e512eef0894"
         sim=check("RUN 2 no question",[],"H",0,start=2)
         assert sim.frames==[b"K2HA!\r\n"] and sim.screen[0]=="VX4 LINK OK"
         for bad in (b"",b"K2TZ123456789ABC!\r\n",b"K2TA1!\r\n",b"K2PA123456789ABC001001001X!\r\n"):
@@ -263,6 +266,21 @@ def self_test():
         sim=PB([],lambda f:b"K2EA11!\r\n",start=2).run()
         assert sim.screen[0]=="ERR 11" and sim.port is None
         print("OK  VX4 probe stops on silence, wrong tag, length, reply type, E11")
+        # EXIT in the WAIT screen must not send another question or poll. A failed
+        # status check uses the same ticket and closes cleanly when 0 is pressed.
+        for keys,ops in [(["0"],""),(["1","テスト","1","0"],"HQ"),(["1","テスト","1","5","0"],"HQS")]:
+            def endpoint(f):
+                tag=f[3:4]
+                if f[2:3]==b"H": return b"K2T"+tag+b"ABCDEF012345!\r\n"
+                assert f[4:16]==b"ABCDEF012345"
+                if f[2:3]==b"Q": return b"K2W"+tag+b"ABCDEF012345!\r\n"
+                assert f[2:3]==b"S"
+                return b"K2E"+tag+b"10!\r\n"
+            shut=PB(keys,endpoint).run()
+            assert shut.port is None and b"".join(f[2:3] for f in shut.frames)==ops.encode()
+            if ops: assert any(sc[0].startswith("WAIT") for sc in shut.screens)
+            if ops=="HQS": assert shut.screens[-1][0].startswith("ERR 10")
+        print("OK  VX4 EXIT at menu, WAIT, and E10 without additional Q")
         # Fill both slots, reload, walk the boundaries, then ask a maximum-length question.
         many=check("two-slot stress",list("3227446632")+["1","ｶﾞ"*48,"1"]+list("4263380"),
                    "LGGGBBFFLGHQBGFLL",turns=2,mode="PAGES")

@@ -59,7 +59,7 @@ public final class Book {
                     "シツモン ヲ コピー シテネ。\nヘンジ ヲ ココ ニ ハリツケテネ。";
             if (state==State.PENDING) return "ヘンジ ヲ マッテ イマス...";
             if (state==State.CANCELLED) return "トリケシマシタ。";
-            if (state==State.FAILED) return "ジュシン ミカクニン\nジドウ サイソウ ナシ";
+            if (state==State.FAILED) return (mode==Mode.RELAY?"AI ノ コタエ ミカクニン":"ジュシン ミカクニン")+"\nジドウ サイソウ ナシ";
             return answer;
         }
     }

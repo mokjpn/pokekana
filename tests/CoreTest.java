@@ -214,6 +214,8 @@ public class CoreTest {
         b.submit(b.ticket(false),"デモ",false,Mode.DEMO,null);
         p.demoQuestion();eq(relay.requests.get(1).history.size(),1);relay.last.finish("漢字");
         eq(b.at(2).state,State.FAILED);
+        eq(b.at(2).display(),"AI ノ コタエ ミカクニン\nジドウ サイソウ ナシ");
+        eq(b.at(2).answer,"");
         eq(p.exchange(new Frame('L',ZERO)).ticket,q.ticket);
         eq(p.exchange(new Frame('S',b.at(2).ticket)).body,"10");
         for(String invalid:new String[]{null,"","ABC","ガ\u0007",repeat("カ",2049),"カ"+repeat("A",13),"カ{B}"}) {

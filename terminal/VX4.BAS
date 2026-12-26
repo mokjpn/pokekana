@@ -79,7 +79,7 @@
 79 X$=INKEY$:IF X$="" THEN 79
 80 IF INKEY$<>"" THEN 80
 81 RETURN
-82 GOSUB 78:R1$="":F1$="":Q1$="":S1$="":T$="":G$="":CLOSE #1:END
+82 GOSUB 78:R1$="":F1$="":Q1$="":S1$="":T$="":G$="":CLOSE:END
 83 A$=CHR$(65+J):J=(J+1) MOD 26:F1$="K2"+Z$+A$+F1$+"!"
 84 R1$="":PRINT #1,F1$:H=1001
 85 IF EOF(1)=0 THEN 88

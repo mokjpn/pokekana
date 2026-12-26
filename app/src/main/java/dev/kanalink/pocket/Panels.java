@@ -276,7 +276,7 @@ final class Panels {
         } catch(IllegalArgumentException invalid) { a.notice(invalid.getMessage()); }
     }
     void help(){
-        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.3-rc1")
+        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.3-rc2")
                 .setMessage("AI 接続 → Continue with ChatGPT → モデルと送信上限（最大 100 回）を確認して有効化。新規の質問が 15 分なければ受付を終了します。プラン利用枠やクレジットを使います。履歴・Web 検索は初期状態でオフです。検索の出典はスマホで番号をタップ。WAIT が出たら 5。アプリを離れると自動対話と USB を停止します。\n\n① 会話を選び、機種名を押して桁数・行数と文字表を設定します。\n\n② AI・手動対話では Q: が質問、A: が回答です。ポケコンで 3 は最新、4・6 で前後の対話、2・8 でページ移動。スマホでは［全文を見る］で元の文章を読めます。\n\n③ FA-7 で PB-1000 は PB2.BAS、AI-1000＋OM-53B は AI2.BAS。どちらも 32×4・カナ仮表、2400 bps・CRLF・自動で 4 行を一括受信します。\n\n④ PC-E500 は E5.BAS（試作）と専用 15 ピン SIO 変換器。40×4・カナ仮表、1200 bps・CRLF・300 ms から試します。\n\n⑤ VX-4 は側面 30 ピンの通信ボードと VX4.BAS（実機未確認）。32×4・カナ仮表、2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。\n\n共通キー　1 質問、3 最新、2 次頁、8 前頁、4 と 6 で履歴、5 再表示、7 再受信、9 ページ情報、0 終了。文字化けしたら 7。更新後は同じ会話で再接続し、RUN → 3 で旧ページを入れ替えてください。\n\n会話はアプリ内に保存され、ChatGPT の履歴とは同期しません。")
                 .setNegativeButton("閉じる",null).setPositiveButton("ライセンス",(d,w)->{
                     String[] labels={"ポケかな (MIT)","USB ライブラリの表示","usb-serial-for-android (MIT)","HexDump (Apache-2.0)"};

@@ -353,8 +353,75 @@ static String modelsJson="{\"models\":[{\"visibility\":\"hide\"},{\"visibility\"
         reject(()->new DirectClient((n,w)->"テスト","TEST",2,false,x->{}));
         System.out.println("PASS single-use budget, duplicate tickets, timeout and cancellation");
     }
+    // The same generation code serves phone and K2. Exercise both with synthetic
+    // events. Distinct failure messages must never contain server-provided text.
+    static void generationCase(boolean usb,int status,String body,String hint,boolean success)throws Exception{
+        AtomicInteger attempts=new AtomicInteger(),notices=new AtomicInteger();
+        AtomicReference<String> reason=new AtomicReference<>("");
+        Book book=Book.create(Book.newId(),"隔離",data->{},()->{});
+        for(int i=0;i<4;i++)for(boolean origin:new boolean[]{false,true})
+            book.submit(book.ticket(origin),"カナ"+i,origin,Book.Mode.RELAY,(w,c)->c.finish("コタエ"));
+        DirectClient client=new DirectClient((net,w)->{
+            check(w.history.size()==4);
+            for(Book.Turn t:w.history)check(t.usb==usb);
+            JSONObject payload=PlanStream.question("fixture",w,true,false);
+            check(!payload.has("tools")&&payload.getJSONArray("input").length()==9);
+            return net.respond("test",payload);
+        },"fixture",5,4,false,m->{reason.set(m);notices.incrementAndGet();},System::nanoTime,
+            ()->new PlanNet(u->{attempts.incrementAndGet();return new Local(u,status,null,body);}));
+        try{
+            String id=book.ticket(usb);
+            Book.Turn t=book.submit(id,"カナテスト",usb,Book.Mode.RELAY,client);
+            long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(3);
+            synchronized(book){
+                while(book.waiting()&&System.nanoTime()<until)book.wait(100);
+                t=book.find(id);
+            }
+            check(t.state==(success?Book.State.DONE:Book.State.FAILED));
+            check(t.answer.equals(success?"ガパ":""));
+            check(notices.get()==(success?0:1)&&client.remaining()==(success?4:0));
+            String msg=reason.get();
+            check(!msg.contains("PRIVATE")&&!msg.contains(id)&&!msg.contains("カナテスト"));
+            if(!success)check(msg.contains("HTTP "+status)&&msg.contains(hint));
+            check(book.submit(id,"カナテスト",usb,Book.Mode.RELAY,client)==t);
+            check(attempts.get()==1&&book.size()==9);
+        }finally{client.close();}
+    }
+    static void diagnostics()throws Exception{
+        for(boolean usb:new boolean[]{true,false}){
+            generationCase(usb,200,complete("ガパ"),"",true);
+            generationCase(usb,200,delta("トチュウ"),"回答の完了",false);
+            generationCase(usb,200,complete("漢字"),"カナ表示",false);
+            generationCase(usb,200,data(new JSONObject().put("type","response.incomplete")),"未完了",false);
+            generationCase(usb,200,data(new JSONObject().put("type","response.failed")),"回答失敗",false);
+            generationCase(usb,200,data(new JSONObject().put("type","response.cancelled")),"中止",false);
+            generationCase(usb,200,"data: {PRIVATE\n\n","形式",false);
+            generationCase(usb,401,"PRIVATE","認証",false);
+            generationCase(usb,403,"PRIVATE","許可",false);
+            generationCase(usb,404,"{\"error\":{\"code\":\"model_not_found\"}}","モデル",false);
+            generationCase(usb,429,"{\"error\":{\"code\":\"rate_limit_exceeded\"}}","短時間",false);
+            generationCase(usb,429,"{\"error\":{\"type\":\"insufficient_quota\"}}","不足",false);
+            generationCase(usb,429,"{\"error\":{\"type\":\"PRIVATE\"}}","特定",false);
+            generationCase(usb,503,"PRIVATE","サービス側",false);
+        }
+        check(error(503,new JSONObject(),false).getMessage().contains("HTTP 5"));
+        check(!error(400,object("{\"error\":{\"type\":\"invalid_grant\"}}"),true).invalidRefresh);
+        check(generationError(0,object("{\"code\":\"model_not_found\"}")).getMessage().contains("モデル"));
+        check(generationError(429,object("{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}")).getMessage().contains("上限"));
+        check(message(new UnknownHostException("PRIVATE")).contains("DNS"));
+        check(!message(new SocketException("PRIVATE")).contains("PRIVATE"));
+        // A previous HTTP status from a successful refresh is not an inference status.
+        PlanNet n=new PlanNet(u->{
+            if(u.toString().equals(TOKEN))return new Local(u,200,"application/json","{}");
+            throw new UnknownHostException("PRIVATE");
+        });
+        n.token("dummy",true);check(n.where().contains("HTTP 200"));
+        reject(()->n.respond("dummy",new JSONObject()));
+        check(!n.where().contains("HTTP")&&n.where().contains("回答への接続"));
+        System.out.println("PASS phone and USB: 14 cases each, isolated context, no retry, safe diagnostics");
+    }
     public static void main(String[] args)throws Exception{
-        attempt();signatures();account();streams();requests();missingHeaders();context();lifecycle();
+        attempt();signatures();account();streams();requests();missingHeaders();context();lifecycle();diagnostics();
         System.out.println("PASS "+count+" direct checks, synthetic data, no network");
     }
 }

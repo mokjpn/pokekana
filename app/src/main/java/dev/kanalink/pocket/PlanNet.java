@@ -23,7 +23,10 @@ class PlanNet {
     private volatile boolean stopped;
     private String stage="認証";
     private boolean missingType;
-    String where(){return stage;}
+    // UI only. Never include a URL, request ID, server message or body in a diagnostic.
+    // Reset on every request, including when a token refresh precedes inference.
+    private int lastStatus;
+    String where(){return stage+(lastStatus>=100&&lastStatus<=599?" / HTTP "+lastStatus:"");}
     boolean withoutResponseType(){return missingType;}
     // The public Sign in with ChatGPT client can receive SSE with no Content-Type.
     // Raw header only. URLConnection.getContentType() may synthesize one.
@@ -63,6 +66,7 @@ class PlanNet {
     }
 
     private String request(String target,String bearer,String data,boolean refresh)throws Exception{
+        lastStatus=0;
         boolean inference=RESPONSES.equals(target);
         stage=inference?"回答への接続":TOKEN.equals(target)?"認証の更新":JWKS.equals(target)?"署名の確認":MODELS.equals(target)?"モデル一覧":"登録の解除";
         require(!stopped&&Arrays.asList(MODELS,RESPONSES,TOKEN,REVOKE,JWKS).contains(target));
@@ -78,7 +82,7 @@ class PlanNet {
             c.setConnectTimeout(8000);c.setReadTimeout(web?120000:inference?43000:14000);
             c.setRequestProperty("Accept",inference?"text/event-stream":"application/json");
             c.setRequestProperty("Accept-Encoding","identity");
-            c.setRequestProperty("User-Agent","KanaLink-Pocket/0.4.3-rc1 Android");
+            c.setRequestProperty("User-Agent","KanaLink-Pocket/0.4.3-rc2 Android");
             c.setRequestProperty("Cache-Control","no-store");
             if(bearer!=null)c.setRequestProperty("Authorization","Bearer "+bearer);
             if(data!=null){
@@ -93,12 +97,14 @@ class PlanNet {
                 }
             }else c.setRequestMethod("GET");
             int status=c.getResponseCode();
+            lastStatus=status;
+            if(status<100||status>599)throw new Fault("通信相手の応答番号を確認できませんでした。");
             if(status!=200){
                 JSONObject body=new JSONObject();
                 try(InputStream in=c.getErrorStream()){if(in!=null)body=object(read(in,32768));}
                 catch(Exception ignored){}
                 if(web&&status==400)throw new Fault("Web 検索・推論の指定を利用できませんでした。対応モデルとプランを確認してください。自動再送はしません。");
-                throw error(status,body,refresh);
+                throw inference?generationError(status,body):error(status,body,refresh);
             }
             if(REVOKE.equals(target))return "";
             if(inference)stage="回答の形式";

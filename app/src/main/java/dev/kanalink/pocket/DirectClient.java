@@ -70,6 +70,7 @@ final class DirectClient implements Book.Relay {
             String text=null;
             try{
                 if(!job.stopped())text=generator.run(job,work);
+                if(job.stopped()||text==null)throw new Plan.Fault("AI 回答を確認できませんでした。");
                 if(web&&text!=null&&job.sources().isEmpty()){
                     text=null;throw new Plan.Fault("検索結果の出典を確認できません。自動再送はありません。");
                 }
@@ -77,6 +78,7 @@ final class DirectClient implements Book.Relay {
                         job.withoutResponseType()?"回答を確認（種類指定なし）":"回答を確認";
             }
             catch(Exception e){
+                text=null;
                 synchronized(DirectClient.this){count=0;}
                 if(!delivered.get()&&!closed){
                     String why=job.stopped()?"時間内に完了を確認できませんでした。":Plan.message(e);

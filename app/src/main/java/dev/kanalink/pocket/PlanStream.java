@@ -57,7 +57,7 @@ final class PlanStream {
             String formatted=Book.checkedAnswer(n);
             if(!formatted.isEmpty())return formatted;
         }catch(IllegalArgumentException e){ /* display a fixed safe diagnostic below */ }
-        throw new Fault("カナで表示できない回答でした。必要なら質問に「カナデ」と加えてください。自動再送はしません。");
+        throw new Fault("回答は届きましたが、カナ表示の条件に合いません。自動再送はありません。");
     }
 
     static final int MAX_LINE=131072, MAX_BYTES=1048576, MAX_EVENTS=4096;
@@ -69,7 +69,7 @@ final class PlanStream {
     private static String finalText(JSONObject response)throws Exception{
         if(response.has("status")&&!"completed".equals(response.opt("status")))
             throw new Fault("回答を完了できませんでした。自動再送はありません。");
-        if(!response.isNull("error"))throw error(0,response,false);
+        if(!response.isNull("error"))throw generationError(0,response);
         JSONArray output=response.optJSONArray("output");
         if(output==null){require(response.isNull("output"));return "";}
         StringBuilder text=new StringBuilder();
@@ -108,16 +108,20 @@ final class PlanStream {
                 if(search!=null)break;
                 Object delta=event.opt("delta");require(delta instanceof String);
                 partial.append((String)delta);require(partial.length()<=Book.ANSWER_LIMIT);break;
-            case "error":throw error(0,event,false);
+            case "error":throw generationError(0,event);
             case "response.failed":case "response.incomplete":case "response.cancelled":
                 JSONObject failed=event.optJSONObject("response");
-                throw error(0,failed==null?event:failed,false);
+                if(failed!=null&&!failed.isNull("error"))throw generationError(0,failed);
+                if(!event.isNull("error")||!event.isNull("code"))throw generationError(0,event);
+                if("response.incomplete".equals(type))throw new Fault("サービスから回答未完了の通知を受け取りました。");
+                if("response.cancelled".equals(type))throw new Fault("サービスから中止の通知を受け取りました。");
+                throw new Fault("サービスから回答失敗の通知を受け取りました。");
             case "response.refusal.delta":case "response.refusal.done":
                 throw new Fault("この質問には回答できませんでした。");
             case "response.completed":
                 // A completed signal may omit output or carry an empty array. Text comes
                 // from output_text.delta on the public plan route. Never commit on EOF.
-                if(!event.isNull("error"))throw error(0,event,false);
+                if(!event.isNull("error"))throw generationError(0,event);
                 if(event.has("status"))require("completed".equals(event.opt("status")));
                 JSONObject response=event.optJSONObject("response");
                 if(response==null&&event.has("response"))throw new Fault("回答の完了通知を読めません。");
@@ -140,7 +144,8 @@ final class PlanStream {
         boolean cr=false,start=true;
         for(int i=0;i<MAX_BYTES;i++){
             int b=in.read();
-            if(b<0)break;
+            if(b<0)throw new Fault(parser.count==0?"回答イベントを確認する前に通信が終了しました。":
+                    "回答の完了を確認できません。自動再送はしません。");
             if(b==10&&cr){cr=false;continue;}
             cr=b==13;
             if(b==10||cr) {
@@ -154,9 +159,10 @@ final class PlanStream {
                 }catch(Exception malformed){throw new Fault("回答イベントの一部を読めませんでした。");}
                 if(answer!=null)return answer;
             }else{
-                require(line.size()<MAX_LINE);line.write(b);
+                if(line.size()>=MAX_LINE)throw new Fault("回答イベントの 1 行が受信上限を超えました。");
+                line.write(b);
             }
         }
-        throw new Fault("回答の完了を確認できません。自動再送はしません。");
+        throw new Fault("完了通知の前に受信容量の上限に達しました。");
     }
 }

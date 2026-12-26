@@ -34,15 +34,37 @@ final class Plan {
     }
     static String message(Exception e) {
         if(e instanceof Fault)return e.getMessage();
-        if(e instanceof java.net.SocketTimeoutException)return "時間切れです。通信状況を確認してください。";
+        if(e instanceof SocketTimeoutException)return "時間切れです。通信状況を確認してください。";
+        if(e instanceof UnknownHostException)return "通信先の名前を解決できませんでした。回線と DNS を確認してください。";
+        if(e instanceof ConnectException||e instanceof NoRouteToHostException)return "通信先へ接続できませんでした。回線を確認してください。";
+        if(e instanceof java.nio.charset.CharacterCodingException)return "受信データの文字コードを読み取れませんでした。";
+        if(e instanceof org.json.JSONException)return "受信データの形式を読み取れませんでした。";
+        if(e instanceof EOFException||e instanceof SocketException)return "通信が途中で切れました。完了を確認できません。";
         if(e instanceof javax.net.ssl.SSLException)return "安全な通信を確認できません。端末の日時と回線を確認してください。";
         if(e instanceof java.security.GeneralSecurityException)return "端末の保護機能または署名を確認できませんでした。";
         return "接続またはデータの確認に失敗しました。ネットワークと時刻を確認してください。";
     }
     static Fault error(int status,JSONObject body,boolean refreshing) {
+        return error(status,body,refreshing,false);
+    }
+    static Fault generationError(int status,JSONObject body){
+        return error(status,body,false,true);
+    }
+    private static Fault error(int status,JSONObject body,boolean refreshing,boolean inference) {
         JSONObject nested=body.optJSONObject("error");
         String code=nested==null?body.optString("error",""):nested.optString("code","");
-        if(code.isEmpty())code=body.optString("code","");
+        if(code.isEmpty()||(inference&&code.equals("null")))code=body.optString("code","");
+        // Only inference interprets error.type. Token handling must still require error.code.
+        if(inference){
+            if(nested!=null&&(code.isEmpty()||code.equals("null")))code=nested.optString("type","");
+            switch(code){
+                case "model_not_found":return new Fault("選んだモデルが見つからないか、利用できません。モデル一覧を確認してください。");
+                case "context_length_exceeded":return new Fault("質問と履歴がモデルの入力上限を超えました。履歴の設定を確認してください。");
+                case "insufficient_quota":return new Fault("利用可能な枠が不足しています。利用状況を確認してください。");
+                case "rate_limit_exceeded":return new Fault("短時間の利用制限です。時間をおいてください。");
+                case "server_error":return new Fault("サービス側で処理に失敗しました。自動再送はありません。");
+            }
+        }
         if(refreshing && Arrays.asList("invalid_grant","invalid_refresh_token","token_expired","refresh_token_expired",
                 "refresh_token_invalidated","refresh_token_reused").contains(code))
             return new Fault("ログインの更新期限が切れました。もう一度ログインしてください。",true);
@@ -60,6 +82,13 @@ final class Plan {
             case "invalid_grant":return new Fault("ログインの有効時間を過ぎました。再度ログインしてください。",false,true);
             case "subscription_sharing_invalid_user":case "invalid_token":return new Fault("利用者を確認できません。接続設定から再認証してください。");
             default:
+                if(inference){
+                    if(status==429)return new Fault("利用制限の種類を特定できません。ChatGPT の利用状況を確認してください。");
+                    if(status==401)return new Fault("認証が受け付けられませんでした。ログイン状態を確認してください。");
+                    if(status==403)return new Fault("この操作が許可されませんでした。プランとモデルの利用許可を確認してください。");
+                    if(status>=500&&status<=599)return new Fault("サービス側でエラーが発生しました。自動再送はありません。");
+                    return new Fault("回答が完了しませんでした。自動再送はありません。");
+                }
                 if(status==429)return new Fault("利用制限中です。ChatGPT の利用状況を確認してください。");
                 if(status==401||status==403)return new Fault("ログインまたはプランの利用許可を確認してください。");
                 return new Fault(status==0?"回答が完了しませんでした。自動再送はありません。":

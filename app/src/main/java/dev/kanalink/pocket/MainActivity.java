@@ -218,6 +218,10 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         k.cell(title,identity,1,0);
         usbButton=k.button("usb","USB 接続",PALE,GREEN,()->panels.usb());
         k.cell(title,usbButton,0,4); k.block(root,title,0);
+        // The last AI stage is session feedback, independent of the selected display page.
+        notice=k.text("",14,DANGER,true);notice.setTag("notice");
+        notice.setVisibility(View.GONE);notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        k.block(root,notice,6);
 
         usage=k.button("usage","利用状況を管理  ↗",PAPER,GREEN,()->{
             new AlertDialog.Builder(this).setTitle("ChatGPT の設定を開きますか")
@@ -262,7 +266,6 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         citations.setLinkTextColor(GREEN);citations.setMovementMethod(LinkMovementMethod.getInstance());
         citations.setVisibility(View.GONE);k.block(review,citations,5);
         k.block(root,review,8);
-        notice=k.text("",13,DANGER,false);notice.setTag("notice");notice.setVisibility(View.GONE);k.block(root,notice,3);
 
         draft=k.edit("draft","かな・英数字で入力",Book.PHONE_LIMIT);
         draft.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -505,7 +508,8 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
             turnInfo.setText("対話 "+(selected+1)+" / "+count);
             String kind=(t.usb?"USB":"スマホ")+" ・ "+(t.mode==Book.Mode.RELAY?"AI":
                     t.mode==Book.Mode.MANUAL?"手動":t.mode==Book.Mode.DEMO?"デモ":"エコー");
-            String status=t.state==Book.State.CANCELLED?"取消済み":t.state==Book.State.FAILED?"回答を確認できません。自動再送なし":
+            String status=t.state==Book.State.CANCELLED?"取消済み":t.state==Book.State.FAILED?
+                    (t.mode==Book.Mode.RELAY?(t.usb?"USB から質問を受付済み。":"質問を保存済み。")+"AI 回答を確認できません。自動再送なし":"回答を確認できません。自動再送なし"):
                     t.state==Book.State.PENDING?(t.mode==Book.Mode.MANUAL?"手動回答待ち":"応答待ち"):
                     p.questionOmitted?"表示上限のためポケコンには回答だけを表示します":
                     p.replacements>0?"表示外 "+p.replacements+" 字を ? に置換":"";
@@ -534,7 +538,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     void showPlan(){settings.show();}
     void showPlanWelcome(){settings.welcome();}
     boolean openBrowser(String address){return alive&&foreground&&PlanHub.browser(this,address);}
-    void planError(String error){runOnUiThread(()->{if(alive)notice(error);});}
+    void planError(String error){runOnUiThread(()->{if(alive)notice("直近の AI 処理　"+error);});}
     void disarm(){
         if(relay!=null){relay.close();relay=null;render();}
     }

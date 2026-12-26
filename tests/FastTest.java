@@ -128,6 +128,17 @@ public final class FastTest {
         expect(exchange(relay,rq).equals("K2PB"+rid+"001001039"+displayed+"!\r\n"));
         expect(exchange(relay,"K2SB"+rid+"!").equals(exchange(relay,"K2LB!")));
         expect(calls[0]==1 && remote.size()==1);
+        String failed=remote.ticket(true);
+        String poll="K2SC"+failed+"!";
+        expect(exchange(relay,question(failed,"TEST")).equals("K2WB"+failed+"!\r\n"));
+        expect(exchange(relay,poll).equals("K2WC"+failed+"!\r\n"));
+        callback[0].finish(null);
+        expect(exchange(relay,poll).equals("K2EC10!\r\n"));
+        expect(exchange(relay,"K2SC"+remote.ticket(true)+"!").equals("K2EC04!\r\n"));
+        expect(exchange(usb(book()),poll).equals("K2EC04!\r\n"));
+        expect(exchange(relay,"K2LB!").startsWith("K2PB"+rid));
+        expect(calls[0]==2 && remote.size()==2);
+        System.out.println("PASS K2 same-ticket S -> W/E10, unknown and other session -> E04, LAST skips failures");
         System.out.println("OK  K2 exact PB profile, history isolation, restore, manual/relay tickets, K1 interoperability");
     }
     static void om53b() throws Exception {
