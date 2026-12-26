@@ -258,15 +258,15 @@ public class CoreTest {
         }
         Clock time=new Clock();
         Port port=new Port();
-        Pump pump=new Pump(p,time,(r,t,x,y)->{},End.CR,500);
+        Pump pump=new Pump(p,time,(rawRx,r,t,x,y)->{},End.CR,500);
         pump.run(port);
         eq(port.output.size(),4);yes(port.closed);eq(time.now,2000L);
         eq(Frame.parse(port.output.get(3)).body,"B6DE");eq(b.size(),1);
         Port lost=new Port(){public void write(byte[] bytes,int timeout)throws IOException{throw new IOException("timeout");}};
         bad(()->pump.run(lost));yes(lost.closed);
         Port flood=new Port();flood.input=repeat(hello+"\n",40);
-        bad(()->new Pump(p,time,(r,t,x,y)->{},End.CR,0).run(flood));yes(flood.closed);
-        Pump stopped=new Pump(p,time,(r,t,x,y)->{},End.CRLF,0); stopped.stop();
+        bad(()->new Pump(p,time,(rawRx,r,t,x,y)->{},End.CR,0).run(flood));yes(flood.closed);
+        Pump stopped=new Pump(p,time,(rawRx,r,t,x,y)->{},End.CRLF,0); stopped.stop();
         Port offline=new Port();stopped.run(offline);yes(offline.closed);yes(offline.output.isEmpty());
         System.out.println("OK  fragmented USB mock, bounded waits, disconnect, flood limit and close");
     }

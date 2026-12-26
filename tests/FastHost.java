@@ -35,7 +35,7 @@ public final class FastHost {
         Console port=new Console();
         int model=Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
         Protocol protocol=new Protocol(Profile.preset(model),book,true,kind,null,null);
-        new Pump(protocol,port,(rx,tx,bad,late)->{
+        new Pump(protocol,port,(rawRx,rx,tx,bad,late)->{
             // Model a human finishing a reply on the phone after the first poll.
             if (waiting && tx==3 && book.pendingManual()!=null) {
                 try {book.resolveManual(book.pendingManual().ticket,"ガパ\nOK");}

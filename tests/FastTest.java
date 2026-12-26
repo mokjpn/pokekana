@@ -211,7 +211,7 @@ public final class FastTest {
             System.arraycopy(bytes(data.substring(0,n)),0,dst,0,n);
             data=data.substring(n);return n;
         }
-        public void write(byte[] msg,int timeout) {expect(timeout>0);writes.add(text(msg));}
+        public void write(byte[] msg,int timeout) throws IOException {expect(timeout>0);writes.add(text(msg));}
         public void close(){closed=true;}
     }
     static void pump() throws Exception {
@@ -221,7 +221,25 @@ public final class FastTest {
         Port serial=new Port("K2HA!\r\n");
         Profile sharp=Profile.preset(Profile.E500);
         Protocol e5=new Protocol(sharp,test,true,Book.Mode.ECHO,null,null);
-        new Pump(e5,serial,(r,t,x,y)->{},End.CRLF,300).run(serial);
+        List<String> counts=new ArrayList<>();
+        new Pump(e5,serial,(rawRx,r,t,x,y)->counts.add(rawRx+"/"+r+"/"+t+"/"+x+"/"+y),End.CRLF,300).run(serial);
+        // Split reads include CR in the third chunk and LF alone in the last one.
+        expect(counts.get(0).equals("1/0/0/0/0"));
+        expect(counts.contains("6/1/0/0/0") && counts.contains("6/1/1/0/0"));
+        expect(counts.get(counts.size()-1).equals("7/1/1/0/0"));
+        Port incomplete=new Port("K2H");
+        counts.clear();
+        new Pump(e5,incomplete,(rawRx,r,t,x,y)->counts.add(rawRx+"/"+r+"/"+t),End.CRLF,300).run(incomplete);
+        expect(counts.get(counts.size()-1).equals("3/0/0") && incomplete.writes.isEmpty());
+        Port broken=new Port("K2HA!\r\n"){
+            @Override public void write(byte[] msg,int timeout)throws IOException {throw new IOException("disconnected");}
+        };
+        counts.clear();
+        try {
+            new Pump(e5,broken,(rawRx,r,t,x,y)->counts.add(rawRx+"/"+r+"/"+t),End.CRLF,300).run(broken);
+            throw new AssertionError("write must fail");
+        }catch(IOException expected){expect(broken.closed && counts.get(counts.size()-1).equals("6/1/0"));}
+        System.out.println("OK  E5 raw RX, parsed requests and completed writes stay distinct");
         expect(serial.writes.equals(Collections.singletonList("K2TA"+ticket+"!\r\n")));
         expect(serial.waits.equals(Collections.singletonList(300)));
         expect(test.size()==0 && test.ticket(true).equals(ticket));
@@ -231,7 +249,7 @@ public final class FastTest {
         String legacy=new Frame('H',ZERO).line();
         Port port=new Port(legacy+"\nK2HA!\r\n"+q.replace("004","003")+"\r\n"+q+"\r\n"+q+"\r\n");
         long[] stats=new long[4];
-        new Pump(usb(b),port,(r,t,bad,time)->{
+        new Pump(usb(b),port,(rawRx,r,t,bad,time)->{
             stats[0]=r;stats[1]=t;stats[2]=bad;stats[3]=time;
         },End.CRLF,Pump.AUTO).run(port);
         expect(Arrays.equals(stats,new long[]{4,4,1,0}) && b.size()==1 && port.closed);
@@ -239,7 +257,7 @@ public final class FastTest {
         expect(port.writes.get(0).startsWith("K1T") && port.writes.get(2).equals(port.writes.get(3)));
         Port bad=new Port(repeat("K2HA!\n",13));
         try {
-            new Pump(usb(b),bad,(r,t,x,y)->{},End.CRLF,0).run(bad);
+            new Pump(usb(b),bad,(rawRx,r,t,x,y)->{},End.CRLF,0).run(bad);
             throw new AssertionError();
         } catch(IOException expected) {expect(bad.closed && bad.writes.size()==12);}
         System.out.println("OK  K1 / K2 mixed driver, delays, replay, rate bound and port close");

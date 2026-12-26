@@ -113,7 +113,7 @@ final class Panels {
                 case "PB-1000": note="FA-7 と PB2.BAS で対話できます。32×4・カナ仮表で 4 行を一括受信します。";break;
                 case "AI-1000": note="標準 LISP の表示設定です。BASIC カードを使用する場合は一覧の末尾の［AI-1000＋OM-53B］を選んでください。";break;
                 case "AI-1000＋OM-53B": note="BASIC カードと FA-7 用。AI2.BAS を使い、32×4・カナ仮表に設定してください。標準 LISP は対象外です。";break;
-                case "PC-E500": note="E5.BAS 試作版（実機未確認）。国内版 40×4・カナ仮表。15 ピン SIO 専用のレベル変換器が必要です。FA-7 や CE-124 は使えません。";break;
+                case "PC-E500": note="E5.BAS 試作版。国内版 40×4・カナ仮表。15 ピン SIO 専用のレベル変換器が必要です。FA-7 や CE-124 は使えません。";break;
                 case "PC-E200": note="11 ピン SIO 対応品が必要です。CMT 互換の表記だけでは判断できません。";break;
             }
             warning.setText(note);
@@ -168,12 +168,12 @@ final class Panels {
         }
         Spinner delay=k.spinner("delay",waits,e500?1:pb?4:2);
         int[] delays={0,300,700,1500,Pump.AUTO};k.block(content,delay,0);
-        if(pb&&e500)k.block(content,k.note("E5.BAS 試作版　1200 bps・CRLF・300 ms。15 ピン用変換器とカナ表示を先に確認。実機未確認。"),2);
+        if(pb&&e500)k.block(content,k.note("E5.BAS 試作版　1200 bps・CRLF・300 ms。15 ピン用変換器を確認。FTDI では RTS を固定します。"),2);
         else if(pb)k.block(content,k.note(a.profile.model==Profile.OM53B ?
             "AI2.BAS　RUN は 2400 bps・CRLF・自動。9 でページ番号と USB / RAM を表示します。" :
             "PB2.BAS　RUN は 2400 bps、RUN 6 は 4800、RUN 7 は 9600。まずは 2400・CRLF・自動で試してください。"),2);
         else if(a.profile.hasTerminal())k.block(content,k.note(terminal+".BAS を使うには "+(e500?40:32)+"×4・カナ仮表に設定してください。"),2);
-        CheckBox flow=new CheckBox(a);flow.setText("RTS/CTS（対応品のみ）");flow.setTextSize(14);k.block(content,flow,0);
+        CheckBox flow=new CheckBox(a);flow.setTag("usb-flow");flow.setTextSize(14);k.block(content,flow,0);
         k.block(content,k.text("CMT 専用機器では対話できません。接続機器はこの会話の USB 由来の履歴を読めます。通信中は画面が点灯します。",13,DANGER,false),5);
         CheckBox demonstration=new CheckBox(a);
         demonstration.setText(pb?"テスト用の長文デモ（"+terminal+" は TEST で長文、ほかはエコー。K1 は常に長文）":"テスト用に長いデモ応答を返す");
@@ -196,7 +196,12 @@ final class Panels {
             UsbLink.Item item=items.get(devices.getSelectedItemPosition());
             boolean allowed=a.usb.permitted(item);
             boolean serial=item.port>=0;
+            boolean fixed=item.fixedRts(a.profile.model);
+            if(fixed)flow.setChecked(false);
+            flow.setEnabled(!fixed);
+            flow.setText(fixed?"RTS/CTS オフ（PC-E500・FTDI 専用）":"RTS/CTS（対応品のみ）");
             detail.setText(item.details()+"\n"+(!serial?"ドライバー未対応。観察のみ":allowed?"Android 許可済み":"Android 未許可"));
+            if(fixed)detail.append("\n接続時に RTS をオンに固定・DTR オフ。対応する 15 ピン変換器専用です。");
             permit.setEnabled(serial&&!allowed);
             start.setEnabled(allowed&&serial&&verified.isChecked()&&(a.relay==null||billing.isChecked()));
         };
@@ -262,7 +267,7 @@ final class Panels {
         } catch(IllegalArgumentException invalid) { a.notice(invalid.getMessage()); }
     }
     void help(){
-        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.0")
+        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.1")
                 .setMessage("AI 接続 → Continue with ChatGPT → モデルと送信上限（最大 100 回）を確認して有効化。新規の質問が 15 分なければ受付を終了します。プラン利用枠やクレジットを使います。履歴・Web 検索は初期状態でオフです。検索の出典はスマホで番号をタップ。WAIT が出たら 5。アプリを離れると自動対話と USB を停止します。\n\n① 会話を選び、機種名を押して桁数・行数と文字表を設定します。\n\n② デモでページをめくるか、入力を編集してエコーで表示を確認します。質問を押すと全文を読めます。\n\n③ FA-7 で PB-1000 は PB2.BAS、AI-1000＋OM-53B は AI2.BAS。どちらも 32×4・カナ仮表、2400 bps・CRLF・自動で 4 行を一括受信します。\n\n④ PC-E500 は E5.BAS（試作）と専用 15 ピン SIO 変換器。40×4・カナ仮表、1200 bps・CRLF・300 ms から試します。\n\n共通キー　1 質問、3 最新、2 次頁、8 前頁、4 と 6 で履歴、5 再表示、7 再受信、9 ページ情報、0 終了。文字化けしたら 7。切断後は同じ会話で再接続して 3。\n\n会話はアプリ内に保存され、ChatGPT の履歴とは同期しません。")
                 .setNegativeButton("閉じる",null).setPositiveButton("ライセンス",(d,w)->{
                     String[] labels={"ポケかな (MIT)","USB ライブラリの表示","usb-serial-for-android (MIT)","HexDump (Apache-2.0)"};

@@ -15,7 +15,9 @@ public final class Pump {
         long now();
         void waitMillis(int ms) throws InterruptedException;
     }
-    public interface Event { void stats(long rx,long tx,long bad,long late); }
+    // Payload bytes returned by the serial driver, decoded frames and completed writes.
+    // Do not retain the contents of a read for diagnostics.
+    public interface Event { void stats(long raw,long rx,long tx,long bad,long late); }
     private final Protocol protocol;
     private final Clock clock;
     private final Event events;
@@ -35,17 +37,20 @@ public final class Pump {
     public void run(Port port) throws IOException, InterruptedException {
         byte[] buffer=new byte[512];
         Reader input=new Reader();
-        long tx=0, interval=clock.now(), previous=-1;
+        long raw=0, tx=0, interval=clock.now(), previous=-1, reported=0, lastReport=interval;
         int bytes=0, frames=0;
         try(Port active=port) {
             while(!stopped) {
                 int n=active.read(buffer,150);
-                if (stopped || n==-1) break;
+                if (stopped || n==-1) {
+                    if(raw!=reported)events.stats(raw,input.received,tx,input.invalid,input.timeouts);
+                    break;
+                }
                 if(n<0||n>buffer.length) throw new IOException("read length");
                 long now=clock.now();
                 input.tick(now);
                 if(now-interval>=1000) { interval=now; bytes=0; frames=0; }
-                bytes+=n;
+                raw+=n; bytes+=n;
                 if(bytes>8192) throw new IOException("input rate");
                 for(int i=0; i<n && !stopped; i++) {
                     Packet f=input.read(buffer[i]&255,now,true);
@@ -55,6 +60,8 @@ public final class Pump {
                     byte[] response=protocol.reply(f,end);
                     if(response==null) continue;
                     lastFast=f.fast();
+                    // Publish RX before the response delay or a possibly blocked write.
+                    events.stats(raw,input.received,tx,input.invalid,input.timeouts);
                     int wait=delay==AUTO?(lastFast?100:700):delay;
                     if(wait!=0) clock.waitMillis(wait);
                     if(stopped) break;
@@ -62,9 +69,10 @@ public final class Pump {
                     tx++;
                 }
                 long sum=input.received+input.invalid+input.timeouts;
-                if(previous!=sum) {
-                    previous=sum;
-                    events.stats(input.received,tx,input.invalid,input.timeouts);
+                // Coalesce partial reads to avoid posting a UI event per byte.
+                if(previous!=sum || (raw!=reported && (reported==0 || n==0 || now-lastReport>=150))) {
+                    previous=sum; reported=raw; lastReport=now;
+                    events.stats(raw,input.received,tx,input.invalid,input.timeouts);
                 }
             }
         }

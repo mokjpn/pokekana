@@ -52,7 +52,7 @@ public final class PlanHost {
         },"Test",1,history,m->{throw new AssertionError(m);});
         try {
             Protocol p=new Protocol(Profile.preset(Profile.OM53B),book,true,Book.Mode.RELAY,relay,null);
-            new Pump(p,port,(a,b,c,d)->{},Wire.End.CRLF,Pump.AUTO).run(port);
+            new Pump(p,port,(rawRx,a,b,c,d)->{},Wire.End.CRLF,Pump.AUTO).run(port);
             check(book.size()==3 && sent.get()==1 && relay.remaining()==0);
             System.err.println("turns="+sent.get());
         }finally{relay.close();}
@@ -94,7 +94,7 @@ public final class PlanHost {
         try {
             int model=Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
             Protocol protocol=new Protocol(Profile.preset(model),book,true,Book.Mode.RELAY,relay,null);
-            new Pump(protocol,port,(a,b,c,d)->{},Wire.End.CRLF,model==Profile.E500?300:Pump.AUTO).run(port);
+            new Pump(protocol,port,(rawRx,a,b,c,d)->{},Wire.End.CRLF,model==Profile.E500?300:Pump.AUTO).run(port);
             check(book.size()==(multi?2:1)&&!book.waiting());
             check(calls.get()==book.size());
             if(web)check(book.at(0).sources.size()==1 && relay.receipt().contains("Web"));

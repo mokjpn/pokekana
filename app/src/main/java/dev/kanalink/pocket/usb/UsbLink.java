@@ -23,7 +23,10 @@ public final class UsbLink {
         public final int port;
         public final String driver;
         public final String label;
-        Item(UsbDevice device,int port,String driver) {
+        private final boolean ftdi;
+        public boolean fixedRts(int model) {return model==Profile.E500 && ftdi;}
+        Item(UsbDevice device,int port,String driver,boolean ftdi) {
+            this.ftdi=ftdi;
             this.device=device;this.port=port;this.driver=driver;
             label=String.format(Locale.ROOT,"%04X:%04X  %s  #%d%s",device.getVendorId(),device.getProductId(),
                     driver,device.getDeviceId(),port<0?"":" / "+(port+1));
@@ -119,9 +122,9 @@ public final class UsbLink {
         try {
             for(UsbDevice d:manager.getDeviceList().values()){
                 UsbSerialDriver driver=supported(d);
-                if(driver==null||driver.getPorts().isEmpty())items.add(new Item(d,-1,"未対応"));
+                if(driver==null||driver.getPorts().isEmpty())items.add(new Item(d,-1,"未対応",false));
                 else for(int i=0;i<driver.getPorts().size();i++)
-                    items.add(new Item(d,i,driver.getClass().getSimpleName().replace("SerialDriver","")));
+                    items.add(new Item(d,i,driver.getClass().getSimpleName().replace("SerialDriver",""),driver instanceof FtdiSerialDriver));
             }
         } catch(RuntimeException bad) {ui.status("USB の列挙に失敗しました");}
         Collections.sort(items,(a,b)->a.label.compareTo(b.label));
@@ -151,20 +154,47 @@ public final class UsbLink {
     };
     private static class SerialPort implements Pump.Port {
         private final UsbSerialPort port;
-        SerialPort(UsbSerialPort p){port=p;}
+        private final boolean fixed;
+        SerialPort(UsbSerialPort p,boolean fixed){port=p;this.fixed=fixed;}
         public int read(byte[] dst,int timeout) throws IOException {return port.read(dst,timeout);}
         public void write(byte[] src,int timeout) throws IOException {port.write(src,timeout);}
-        public void close() throws IOException { if(port.isOpen())port.close(); }
+        public void close() throws IOException {
+            if(!port.isOpen())return;
+            try {if(fixed)port.setRTS(false);}
+            finally {port.close();}
+        }
     }
-    public void start(Item item,int baud,boolean rtsCts,Wire.End end,int waitMs,Protocol protocol) {
+    // One status transaction on open only. FTDI inputs do not measure the E500 CS pin.
+    private static String inputs(UsbSerialPort port) {
+        try {
+            Set<UsbSerialPort.ControlLine> lines=port.getControlLines();
+            return "CTS="+(lines.contains(UsbSerialPort.ControlLine.CTS)?1:0)+
+                    " DSR="+(lines.contains(UsbSerialPort.ControlLine.DSR)?1:0)+
+                    " CD="+(lines.contains(UsbSerialPort.ControlLine.CD)?1:0);
+        } catch(IOException|UnsupportedOperationException unavailable) {
+            return "CTS=? DSR=? CD=?";
+        }
+    }
+    private final class Monitor implements Pump.Event {
+        final int id;
+        String settings="", last="";
+        Monitor(int id){this.id=id;}
+        public void stats(long raw,long rx,long tx,long bad,long timeout) {
+            Pump current=pump;
+            String protocol=rx==0?"":current!=null&&current.lastFast()?"K2 一括　":"K1　";
+            last=protocol+"RX "+raw+" B　受信 "+rx+" 件　送信 "+tx+" 件　破棄 "+bad+"　時間切れ "+timeout;
+            post(id,settings+(raw==0?"　要求待ち":"")+"\n"+last);
+        }
+    }
+    public void start(Item item,int model,int baud,boolean rtsCts,Wire.End end,int waitMs,Protocol protocol) {
         if(disposed || busy() || !permitted(item) || item.port<0) {ui.status("USB の選択と許可を確認してください");return;}
         if(!Arrays.asList(300,600,1200,2400,4800,9600).contains(baud))throw new IllegalArgumentException("baud");
         final int id=++runId;
         active=item; stopping=false;
         ui.status("USB を開いています");
-        final Pump worker=new Pump(protocol,CLOCK,(rx,tx,bad,timeout)->post(id,
-                (rx==0?"":pump!=null&&pump.lastFast()?"K2 一括　":"K1　")+
-                "受信 "+rx+"　送信 "+tx+"　破棄 "+bad+"　時間切れ "+timeout),end,waitMs);
+        final boolean fixed=item.fixedRts(model);
+        final Monitor monitor=new Monitor(id);
+        final Pump worker=new Pump(protocol,CLOCK,monitor,end,waitMs);
         pump=worker;
         io.execute(()->{
             String exit="USB を切断しました";
@@ -174,7 +204,7 @@ public final class UsbLink {
                 if(worker.stopped())return;
                 if(!permitted(item))throw new IOException("permission");
                 UsbSerialDriver driver=supported(item.device);
-                if(driver==null||item.port>=driver.getPorts().size())throw new IOException("driver");
+                if(driver==null||item.ftdi!=(driver instanceof FtdiSerialDriver)||item.port>=driver.getPorts().size())throw new IOException("driver");
                 port=driver.getPorts().get(item.port);
                 if(worker.stopped())return;
                 handle=manager.openDevice(item.device);
@@ -183,17 +213,28 @@ public final class UsbLink {
                 port.open(handle);
                 if(worker.stopped())return;
                 port.setParameters(baud,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);
-                if(rtsCts) {
+                if(worker.stopped())return;
+                monitor.settings=baud+" bps / 8N1";
+                if(fixed) {
+                    // The 15-pin E500 adapter needs asserted RTS without gating TX on CTS.
+                    port.setFlowControl(UsbSerialPort.FlowControl.NONE);
+                    port.setDTR(false);
                     if(worker.stopped())return;
+                    port.setRTS(true);
+                    monitor.settings+="　RTS 固定 ON / DTR OFF\n接続時 "+inputs(port);
+                } else if(rtsCts) {
                     if(!port.getSupportedFlowControl().contains(UsbSerialPort.FlowControl.RTS_CTS))
                         throw new UnsupportedOperationException("RTS/CTS");
                     port.setFlowControl(UsbSerialPort.FlowControl.RTS_CTS);
                 }
-                post(id,baud+" bps / 8N1　要求待ち");
-                worker.run(new SerialPort(port));
+                monitor.stats(0,0,0,0,0);
+                worker.run(new SerialPort(port,fixed));
             } catch(InterruptedException stopped){ Thread.currentThread().interrupt(); }
             catch(UnsupportedOperationException mode){exit="この USB 機器は指定設定に未対応です";}
-            catch(IOException|RuntimeException error){exit="USB 通信を停止しました。許可・配線・設定を確認してください";}
+            catch(IOException|RuntimeException error){
+                exit="USB 通信を停止しました。許可・配線・設定を確認してください";
+                if(!monitor.last.isEmpty())exit+="\n"+monitor.settings+"\n"+monitor.last;
+            }
             finally {
                 try { if(port!=null&&port.isOpen())port.close(); } catch(Exception ignored) {}
                 try { if(handle!=null)handle.close(); } catch(RuntimeException ignored) {}

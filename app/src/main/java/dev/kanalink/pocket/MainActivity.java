@@ -486,7 +486,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         if(relay!=null&&!relay.available()){notice("送信の上限または期限です。AI 終了後に接続を設定してください。");return;}
         Protocol host=new Protocol(profile,book,true,manual?Book.Mode.MANUAL:relay!=null?Book.Mode.RELAY:demoMode?Book.Mode.DEMO:Book.Mode.ECHO,relay,this::viewed);
         usbTesting=demoMode && relay==null && !manual;
-        usb.start(item,baud,flow,end,delay,host);render();
+        usb.start(item,profile.model,baud,flow,end,delay,host);render();
     }
     @Override public void permission(boolean ok){panels.permitted(ok);}
     @Override public void status(String message){
