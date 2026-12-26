@@ -1,14 +1,16 @@
 # ポケかな ｜ Pokekana
 
+**0.4.3-rc4・公開候補**　[変更点と実機確認の範囲](CHANGELOG.md) ・ [導入](docs/BUILD.md) ・ [4 機種の転送ガイド](docs/START.md) ・ [検証](docs/TESTING.md)
+
 **ポケコンのキーで質問し、4 行の画面で質問と回答を読み返すための Android アプリと BASIC プログラムです。** スマートフォンが USB 通信、カナの整形、ページ分割、会話の保存、任意の AI 接続を担当します。
 
 <img src="docs/vx4-preview.png" align="right" width="238" alt="Android 上の VX-4 用プレビュー。架空の質問と回答を 32 桁 4 行で表示した例">
 
 ### 初めて使うとき
 
-1. Android 8.0 以降で「ポケかな 接続」を使います。ソースから作る場合は [ビルドと導入](docs/BUILD.md) へ。更新時は同じ署名の APK が必要です。
+1. Android 8.0 以降に「ポケかな 接続」を入れます。このソース一式には APK を含みません。[ビルドと導入](docs/BUILD.md) は新規導入と更新を分けて案内します。**更新には従来と同じ署名が必要です。既存アプリは削除しないでください。**
 2. 機種を選び、［デモを試す］→［次ページ］→［前ページ］で表示を確認します。ログインも USB 機器も不要です。
-3. [初回の接続・転送ガイド](docs/START.md) で機種と端子を照合し、PC から BASIC を転送します。**LOAD 前にプログラムと変数を退避**してください。
+3. [転送キット](docs/PACKAGE.md) の `LOAD/` から自分の機種のファイルを使います。[初回の接続・転送ガイド](docs/START.md) で端子を照合し、**プログラムと変数を退避してから** PC 経由で転送します。
 4. 変換器の USB 側を Android に移します。まず AI オフで `ABC123` を往復させ、`ｶﾞﾊﾟ`、長文の `TEST` の順に試します。
 
 [対話とキー操作](docs/USAGE.md) · [困ったとき](docs/USAGE.md#5-困ったとき) · [デモの撮り方](docs/DEMO.md)
@@ -26,7 +28,9 @@
 | [SHARP PC-E500 国内版](docs/E500.md) | [E5](terminal/E5.BAS) | UUFT CMT、SHARP 15 ピン | 40×4、1200 bps | LOAD、双方向通信、AI 対話。FTDI は RTS オン固定 |
 | [CASIO VX-4](docs/VX4.md) | [VX4](terminal/VX4.BAS) | UUFT CMT、CASIO 側面 30 ピン | 32×4、2400 bps | 標準 RAM での LOAD、ガパ表示、双方向通信、AI 対話。修正した終了処理は未確認 |
 
-**転送は全機種 300 bps**、表の速度は `RUN` 後です。どちらも 8N1、CRLF。対話はカナ仮表を使います。AI-1000 の標準 LISP は対象外です。USB メモリー転送やカセット音声による対話には対応しません。
+**BASIC 転送は全機種 300 bps**、表の速度は `RUN` 後です。いずれも 8N1、CRLF。対話は USB ホスト対応の Android とカナ仮表を使います。[UUFT CMT 提供元の説明書](https://drive.google.com/file/d/1s_TBcWf-MCOMUlZxl-wkdAmef3ZD3ybR/view) ・ [短縮リンク](https://tinyurl.com/uuftcmt)
+
+対象は表の 4 機種と構成に限ります。AI-1000 の標準 LISP、PC-E500 海外仕様、VX-4 の 3 ピン、他機種、USB メモリーや CMT 音声での対話は対象外です。**rc4 での実機再確認は未実施**です。
 
 ## 0.4.3-rc4 の変更
 
@@ -40,7 +44,9 @@
 
 会話はポケかなで作成します。既存の ChatGPT のスレッドやアカウントの文脈にはアクセスできません。履歴送信と Web 検索は初期状態でオフです。送信上限は最大 100 回。履歴を有効にすると、同じ会話・入力元の直近 4～100 往復のうち送信サイズに収まる分を使います。検索を実行したときだけ本文と出典の対応を検証します。回答を確認できなくても自動で再送しません。
 
-[プライバシー](PRIVACY.md) · [セキュリティ](SECURITY.md) · [通信仕様 K2](docs/K2.md) · [試験方法](docs/TESTING.md) · [配布用キットの作り方](docs/PACKAGE.md)
+シリアル線は暗号化されません。AI オフでも、選んだ会話の USB 側の記録を接続機器から読めます。試験は新規の会話と信頼できる機器で始めてください。
+
+[プライバシー](PRIVACY.md) · [セキュリティ](SECURITY.md) · [通信仕様 K2](docs/K2.md) · [試験方法](docs/TESTING.md) · [配布用キットの作り方](docs/PACKAGE.md) · [公開前チェック](docs/RELEASE.md)
 
 ## ライセンス
 
