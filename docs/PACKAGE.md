@@ -2,7 +2,7 @@
 
 [ビルド](BUILD.md) ・ [検証](TESTING.md) ・ [利用者向けガイド](START.md) ・ [ライセンス](../NOTICE.md) ・ [公開前チェック](RELEASE.md)
 
-ソースのタグ、BASIC キット、署名済み APK の配布はそれぞれ別に判断します。ここでは配布物をローカルに作ります。[作成ツール](../tools/release-kit.py) は、実機への転送、APK への署名、外部へのアップロードを行いません。
+[0.4.3-rc5 の配布ページ](https://github.com/mokjpn/pokekana/releases/tag/v0.4.3-rc5) では、APK と BASIC キットを別ファイルで提供します。ここでは配布物をローカルに作ります。[作成ツール](../tools/release-kit.py) は、実機への転送、APK への署名、外部へのアップロードを行いません。
 
 ## BASIC だけをまとめる
 

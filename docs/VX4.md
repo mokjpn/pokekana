@@ -2,7 +2,7 @@
 
 [使い方](USAGE.md) ・ [通信仕様](K2.md) ・ [テスト記録](TESTING.md) ・ [VX4.BAS](../terminal/VX4.BAS)
 
-**標準メモリーの実機でカナ表示、BASIC 転送、実行中の双方向通信、Android 0.4.3-rc3 での AI 対話を確認しました。** rc5 と最新の BASIC の組み合わせは模擬試験の段階です。 試験の接続は [UUFT CMT の USB 通信と CASIO 側面 30 ピン](START.md) です。標準 RAM 8 KB で開始できます。
+**標準メモリーの実機でカナ表示、BASIC 転送、実行中の双方向通信、Android 0.4.3-rc3 での AI 対話を確認しました。** **0.4.3-rc5 では Jelly Star と VX-4 で USB 経由の AI 回答を確認しました。** この報告では転送済みリストの版までは確認できていません。試験の接続は [UUFT CMT の USB 通信と CASIO 側面 30 ピン](START.md) です。標準 RAM 8 KB で開始できます。
 
 Android 0.4.3-rc5 は **［VX-4］32×4・カナ仮表**、2400 bps、8N1、CRLF、応答待ち［自動］、RTS/CTS オフを選びます。初期の実験で使った別機種の表示設定を選ぶ必要はありません。
 

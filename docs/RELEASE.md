@@ -2,15 +2,15 @@
 
 [変更点・実機の範囲](../CHANGELOG.md) ・ [作成手順](PACKAGE.md) ・ [試験手順](TESTING.md) ・ [再配布条件](../NOTICE.md)
 
-この作業はローカルで完結します。ソースのタグ、転送キット、署名済み APK ごとに配布の可否を判断します。rc5 は候補版で、実機確認は以前の版の記録です。
+**[0.4.3-rc5 公開版](https://github.com/mokjpn/pokekana/releases/tag/v0.4.3-rc5)**　タグ `v0.4.3-rc5`。アプリと BASIC の基準コミットは [d88323c](https://github.com/mokjpn/pokekana/commit/d88323cd0959d15157f1386b46cefe1978361a14) です。公開用の追記は文書だけです。署名済み APK、BASIC キット、SHA256SUMS.txt を配布します。ソースにはタグのアーカイブを使えます。
 
-**公開判断は保留です。** [SIWC の確認](RELEASE.md#siwc-の確認) に、旧版で不足していた 5 項目の変更と、実機・運用面で確認が必要な点を記載します。
+下記は検証を再現するためのチェックリストです。[実機・模擬試験の記録](TESTING.md)、[APK と署名証明書の照合](BUILD.md)、[SIWC の確認](RELEASE.md#siwc-の確認) を参照してください。
 
 | 対象 | 含めるもの | 確認するもの |
 | --- | --- | --- |
 | ソース | Android、4 機種の BASIC、PC 転送ツールのソース、資料、テスト、ライセンス | 対象コミットと一致。ビルド出力と署名材料なし |
 | 標準キット | `LOAD/` の 5 本、`terminal/` の 4 本、操作案内、データの扱い、許諾文、検査値 | 18 ファイル。機種別の CRLF・終端と SHA-256。APK なし |
-| APK を含む配布 | 上記キットに承認済みの署名済み APK を 1 本追加する場合のみ | 別途承認、同じ版のソース、配布用署名、アプリ更新と実機再確認 |
+| 署名済み APK | 端末に導入したものと同じ APK 1 本をキットと別に配布 | 同じ版のソース、配布用署名、内容、端末での導入・起動を照合 |
 
 ## 1　公開対象を絞る
 
@@ -123,7 +123,7 @@ gitleaks dir --redact "$DEST/kit"
 | 独自名、利用目的、無償利用（1、2.2、3.1、5） | 対応済。マニフェストの「ポケかな 接続」と初回登録名が一致。[README](../README.md) に非公式・無償と明記。機器の所有者が自分のプランで質問するためのアプリ。他者へのサービスや汎用 API 中継、既存の ChatGPT スレッドへの接続は提供しない |
 | 本人確認と秘密の管理（1、2.3） | 対応済。`PlanCallback` と `Plan` はシステムブラウザー、ループバック、毎回新しい state・nonce・PKCE、署名・発行元・対象者・期限・登録の検証。`PlanVault` は Android Keystore と AES-GCM を使用。`PlanNet` は HTTPS の宛先を限定、転送を禁止。アプリのバックアップは無効 |
 | 明示範囲、バックグラウンド処理と解除（2.4、3.1） | 対応済。初期値は 1 問、履歴・検索オフ。自動推論の定期実行なし。新しい質問が 15 分ないと停止。`PlanAccount.logout` は選択した更新用トークンの失効を試み、一時障害時のみ待機後に 1 回再試行。端末のトークンを消去し、遠隔解除の未確認を案内。会話削除とログアウトは別操作 |
-| [モデル・推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)と[利用条件の差](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) | 未検証。返された表示対象のモデル、付与された権限と利用枠に従う。[公式ヘルプ](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)の対応 OSS の説明は個別の利用保証ではない。過去版の実機は Pro。Free を含む他プラン、rc5 の本番利用は未検証 |
+| [モデル・推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)と[利用条件の差](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) | 未検証。返された表示対象のモデル、付与された権限と利用枠に従う。[公式ヘルプ](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)の対応 OSS の説明は個別の利用保証ではない。従来版で確認したプランは Pro。rc5 は Jelly Star と VX-4 で AI 応答を確認。Free を含む他プランでの利用可否は未検証 |
 | 安全管理・利用者支援・権利（2.3–2.5、4、5） | 未検証。[運用上の注意](../SECURITY.md)と[ライセンス](../NOTICE.md)を配布条件に照らして再点検。アプリ内の本人確認・同意だけで物理的な共用やインシデントを防ぎ切ることはできない |
 
 ### 公開判断の前に

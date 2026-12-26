@@ -2,9 +2,9 @@
 
 [使い始める](docs/START.md) ・ [ビルドと署名](docs/BUILD.md) ・ [試験記録](docs/TESTING.md)
 
-## 0.4.3-rc5　公開候補
+## 0.4.3-rc5　2026-12-26
 
-Android `dev.kanalink.pocket.direct`、versionCode 13。ここには開発中の版も含みます。ソースの公開と、署名済み APK を配布するかどうかは別に判断します。
+Android `dev.kanalink.pocket.direct`、versionCode 13。[署名済み APK、BASIC 転送キット、検証値](https://github.com/mokjpn/pokekana/releases/tag/v0.4.3-rc5)。版名は実機に導入した APK と同じ rc5 です。
 
 ### 今回の変更
 
@@ -35,9 +35,9 @@ Android `dev.kanalink.pocket.direct`、versionCode 13。ここには開発中の
 | CASIO PB-1000 | 0.3.2 までの開発版。FA-7 経由でカナ、4 行、履歴、AI と文脈の継続 | 375 行を含むリストと rc5 で履歴の両端・混在回答 |
 | CASIO AI-1000＋OM-53B | 0.3.2。FA-7、SUB 付き LOAD、カナ、ページ、PB-1000 の会話を引き継いだ AI 対話 | 同じ会話の再表示、終了・再開 |
 | SHARP PC-E500 国内版 | 0.4.1。UUFT CMT の 15 ピン、固定 RTS で双方向通信と AI 対話 | 40 桁での Q/A 同時表示、改行とカンマ |
-| CASIO VX-4 | 標準メモリー、UUFT CMT の側面 30 ピンで旧リストを受信。カナ表示と双方向通信、rc3 の AI 対話 | 現行の 82 行での終了、`RUN 2`、空き容量、混在回答 |
+| CASIO VX-4 | 標準メモリー、UUFT CMT の側面 30 ピンで旧リストを受信。カナ表示と双方向通信、rc3 の AI 対話、rc5 で Jelly Star から USB 経由の AI 回答 | 現行の 82 行での終了、`RUN 2`、空き容量、混在回答 |
 
-**rc5 は実機再確認前です。** この版は模擬試験で検証しました。実際のモデルの出力、検索が使える組み合わせ、すべての字形、配線と給電の差を保証するものではありません。
+**rc5 は Jelly Star と VX-4 で AI 回答を確認しました。** Galaxy Note10+ は同一署名での更新と起動まで確認しています。Free は実機未検証です。実際のモデルの出力、検索が使える組み合わせ、すべての字形、配線と給電の差を保証するものではありません。
 
 ## 開発の経緯
 

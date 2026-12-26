@@ -2,7 +2,7 @@
 
 ## ソースと APK の見分け方
 
-この版は `dev.kanalink.pocket.direct`、0.4.3-rc5（versionCode 13）です。ソース単体にインストーラーはありません。**署名済み APK はソースとは別の配布判断です。** 提供される場合は、該当版のソースと、配布者が示す次の 2 つの値を [ビルド手順](docs/BUILD.md) で照合します。
+この版は `dev.kanalink.pocket.direct`、0.4.3-rc5（versionCode 13）です。[配布ページ](https://github.com/mokjpn/pokekana/releases/tag/v0.4.3-rc5) で署名済み APK と検証値を公開しています。[導入手順](docs/BUILD.md) に従って、次の 2 つの値を確認できます。ソース ZIP にインストーラーは入りません。
 
 | 確認項目 | 目的 |
 | --- | --- |
