@@ -17,6 +17,7 @@ public final class UsbLink {
     public interface Ui {
         void status(String text);
         void permission(boolean granted);
+        void invalidated();
     }
     public static final class Item {
         public final UsbDevice device;
@@ -62,11 +63,12 @@ public final class UsbLink {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final UsbSerialProber prober=UsbSerialProber.getDefaultProber();
-    private Item requested,active;
+    private Item requested;
+    private volatile Item active;
     private PendingIntent result;
     private volatile Pump pump;
     private int runId, requestId;
-    private boolean stopping,disposed;
+    private volatile boolean stopping,disposed,transport;
 
     private final BroadcastReceiver receiver=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent intent) {
@@ -76,7 +78,10 @@ public final class UsbLink {
                 Item previous=requested;
                 clearRequest();
                 ui.permission(permitted(previous));
+            } else if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){
+                ui.invalidated();
             } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(intent.getAction())) {
+                ui.invalidated();
                 if(active!=null && !present(active)) disconnect();
                 if(requested!=null && !present(requested)) { clearRequest();ui.permission(false); }
             }
@@ -90,6 +95,7 @@ public final class UsbLink {
         permissionAction=host.getPackageName()+".PERMISSION."+UUID.randomUUID();
         IntentFilter filter=new IntentFilter(permissionAction);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
         if(Build.VERSION.SDK_INT>=33)host.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED);
         else host.registerReceiver(receiver,filter);
     }
@@ -98,6 +104,9 @@ public final class UsbLink {
         return manager!=null && host.getPackageManager().hasSystemFeature(PackageManager.FEATURE_USB_HOST);
     }
     public boolean busy(){return active!=null;}
+    public boolean carrying(Item port){
+        return port!=null&&transport&&!disposed&&!stopping&&active==port&&permitted(port);
+    }
     public boolean stopping(){return stopping;}
     private boolean present(Item item) {
         try { return manager!=null && item.same(manager.getDeviceList().get(item.device.getDeviceName())); }
@@ -228,6 +237,7 @@ public final class UsbLink {
                     port.setFlowControl(UsbSerialPort.FlowControl.RTS_CTS);
                 }
                 monitor.stats(0,0,0,0,0);
+                transport=true;
                 worker.run(new SerialPort(port,fixed));
             } catch(InterruptedException stopped){ Thread.currentThread().interrupt(); }
             catch(UnsupportedOperationException mode){exit="この USB 機器は指定設定に未対応です";}
@@ -236,6 +246,7 @@ public final class UsbLink {
                 if(!monitor.last.isEmpty())exit+="\n"+monitor.settings+"\n"+monitor.last;
             }
             finally {
+                transport=false;
                 try { if(port!=null&&port.isOpen())port.close(); } catch(Exception ignored) {}
                 try { if(handle!=null)handle.close(); } catch(RuntimeException ignored) {}
                 final String message=exit;

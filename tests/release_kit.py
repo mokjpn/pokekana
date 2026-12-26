@@ -11,7 +11,7 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "pokekana-0.4.3-rc4"
+VERSION = "pokekana-0.4.3-rc5"
 TOOL = ROOT / "tools/release-kit.py"
 BASIC = {"PB2": 4391, "AI2": 4115, "E5": 4400, "CHECK": 25, "VX4": 3399}
 SIGNED = ROOT / "build/direct" / (VERSION + ".apk")

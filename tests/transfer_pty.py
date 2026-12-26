@@ -63,7 +63,7 @@ def main():
         subprocess.run([sys.executable, "-B", str(ROOT/"tools/release-kit.py"), str(path)],
                        cwd=tmp, check=True, timeout=30)
         with ZipFile(path) as kit:
-            pairs = [(n, kit.read("pokekana-0.4.3-rc4/LOAD/" + n + ".LOAD")) for n in NAMES]
+            pairs = [(n, kit.read("pokekana-0.4.3-rc5/LOAD/" + n + ".LOAD")) for n in NAMES]
     with ThreadPoolExecutor(max_workers=len(NAMES)) as pool:
         list(pool.map(exercise, pairs))
 

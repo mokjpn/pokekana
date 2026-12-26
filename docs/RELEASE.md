@@ -1,10 +1,10 @@
-# 公開前チェック　0.4.3-rc4
+# 公開前チェック　0.4.3-rc5
 
 [変更点・実機の範囲](../CHANGELOG.md) ・ [作成手順](PACKAGE.md) ・ [試験手順](TESTING.md) ・ [再配布条件](../NOTICE.md)
 
-この作業はローカルで完結します。ソースのタグ、転送キット、署名済み APK ごとに配布の可否を判断します。rc4 は候補版で、実機確認は以前の版の記録です。
+この作業はローカルで完結します。ソースのタグ、転送キット、署名済み APK ごとに配布の可否を判断します。rc5 は候補版で、実機確認は以前の版の記録です。
 
-**AI 接続を含む版の公開判断は保留です。** [SIWC の確認](RELEASE.md#siwc-の確認) に、事前通知、USB の操作権限、登録と解除に関する残件をまとめました。
+**公開判断は保留です。** [SIWC の確認](RELEASE.md#siwc-の確認) に、旧版で不足していた 5 項目の変更と、実機・運用面で確認が必要な点を記載します。
 
 | 対象 | 含めるもの | 確認するもの |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Git、Python 3.9 以降、unzip、shasum を使用します。例は新しい作
 ```sh
 set -eu
 DEST="$(mktemp -d)"
-NAME=pokekana-0.4.3-rc4
+NAME=pokekana-0.4.3-rc5
 SRC="$DEST/$NAME-source.zip"
 KIT="$DEST/$NAME-basic-kit.zip"
 git archive --format=zip --prefix="$NAME/" -o "$SRC" HEAD
@@ -82,12 +82,12 @@ gitleaks dir --redact "$DEST/kit"
 | --- | --- |
 | `usb.aar`　usb-serial-for-android 3.9.0 | `9e9c0538ecb65e63585a49e0a4e7e36d7ac4d0b33e55f2f773297b0fa656f072` |
 | `android-json.jar`　ホスト試験専用 | `dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79` |
-| 整列済み **未署名** APK　照合用、インストール不可 | `78d2d58eb7b81f9dc7bb9dcc78f0bbc0c31d6c785b078a4725184191a8e3d29d` |
+| 整列済み **未署名** APK　照合用、インストール不可 | `cfe1db9a9a56f1d88717b9987affbb57f352c777996698ac7e8e7b33e78c890b` |
 
 照合環境は Linux x86_64、Temurin 21.0.13.1、Android SDK Platform 35 revision 2、Build-Tools 35.0.0、Python 3.13.5、zlib 1.3.1 です。ツールチェーン差で値が変わる場合は、入力と APK 各エントリーを照合して差異を解明するまで署名を保留します。
 
 - [ ] [仮想シリアル試験](TESTING.md) も実施します。署名を用意していない場合、配布キット 4 テストのうち APK の 1 件はスキップされます。個人の署名材料を含めず、隔離したテスト環境で署名ありの組み合わせも確認します。
-- [ ] 通常の公開ソースに付属する試験と、別の環境で実施した Android 画面などの模擬試験 30 件を分けて記録します。実機試験や、実サービスからの応答をこれらの結果に含めません。
+- [ ] [Android 画面試験](TESTING.md) もソース ZIP から実施します。標準のホスト試験と区別し、実機や実サービスの結果として扱いません。
 
 ## 4　署名済み APK を別に配布する場合
 
@@ -100,42 +100,35 @@ gitleaks dir --redact "$DEST/kit"
 
 ## SIWC の確認
 
-2026 年 12 月 26 日に、[Sign in with ChatGPT 利用条件](https://openai.com/policies/sign-in-with-chatgpt-terms/)（2026 年 11 月 4 日発効）、[クイックスタート](https://developers.openai.com/siwc/quickstart)、[ローカル OSS 向けのプラン利用](https://developers.openai.com/siwc/token-sharing-open-source) を rc4 のソースと照合しました。採用したのは OSS の動的登録と端末内へのコールバックです。[一般のモバイル連携](https://developers.openai.com/siwc/native-mobile) の登録済み HTTPS リンクやパートナー審査を経たという主張はしません。
+2026 年 12 月 26 日に、[Sign in with ChatGPT 利用条件](https://openai.com/policies/sign-in-with-chatgpt-terms/)（2026 年 11 月 4 日発効）、[クイックスタート](https://developers.openai.com/siwc/quickstart)、[ローカル OSS 向けのプラン利用](https://developers.openai.com/siwc/token-sharing-open-source) を rc5 のソースと照合しました。採用したのは OSS の動的登録と端末内へのコールバックです。[一般のモバイル連携](https://developers.openai.com/siwc/native-mobile) の登録済み HTTPS リンクやパートナー審査を経たという主張はしません。
 
-「対応済」は記載範囲をソース・文書上で確認したもの、「不足」は実装や案内の差、「未検証」は実機・運用・適用条件の確認を要するものです。**rc4 の実機認証・推論・解除は未検証です。** 表は OpenAI の承認や法的適合の保証を意味しません。Java の行番号は `e8cfa7d` の `app/src/main/java/dev/kanalink/pocket/` 以下、マニフェストは `app/src/main/AndroidManifest.xml` を参照します。
+監査の起点は `f474a1e` の rc4 です。**対応済**は rc5 のソースと模擬試験で下記の範囲を確認したものです。**未検証**は実端末・本番サービス・配布条件などの確認を要します。法的適合や OpenAI の承認を保証するものではありません。
 
-### 利用条件と実装
+### rc4 で不足していた 5 項目
 
-| 項目と該当節 | 判定 | 根拠と限界 |
+| 確認項目 | 判定と変更箇所 | 残る確認 |
 | --- | --- | --- |
-| 独自名・非公式の表示（1、5） | 対応済 | `AndroidManifest.xml` 10 行と `Plan.java` 145–157 行の初回登録名は「ポケかな 接続」。再認証で名前を再送しない。`PlanPanel.java` 34–39 行は推奨文言 Continue with ChatGPT。[README](../README.md) と [NOTICE](../NOTICE.md) に非公式と明記 |
-| 本人のブラウザー認証（1、2.1） | 対応済 | `PlanHub.java` 44–50、73–86、118–141 行。保存したホスト ID、Custom Tabs、初回の動的登録と再認証を区別。`PlanCallback.java` 17–68 行で接続元と Host をループバックに限定。パスワード・Cookie・API キーを取得しない |
-| コード交換と本人確認（1） | 対応済 | `Plan.java` 145–224 行、`PlanAccount.java` 43–82 行。毎回の state、nonce、PKCE S256、発行されたクライアント ID、同じ戻り先、署名・発行元・宛先・期限・本人識別子・推論権限を検査。拒否時にコードを交換しない |
-| 端末内での資格情報保護（1、2.3） | 対応済 | `PlanVault.java` 15–55 行で Android Keystore、AES-GCM、バックアップ対象外の AtomicFile を使う。`PlanAccount.java` 84–99 行で更新を直列化。認証情報を USB や開発者のサーバーに送らない。会話 DB は別で、アプリ独自の暗号化はない |
-| アプリの目的・送信先（2.2、3.1） | 対応済 | `PlanNet.java` 60–110 行は HTTPS の接続先を限定し、転送先変更を許さない。`PlanStream.java` 42–68 行は選択モデルの Responses API に `store=false`、`stream=true` と入力配列を指定。任意の API 転送口、広告スコープ、ChatGPT の既存会話取得はない |
-| 処理前の通知・必要な同意（2.3、2.4） | **不足** | [通知](../PRIVACY.md) はソースとキットに同梱。`MainActivity.java` 59–102 行で起動時に会話や共有本文を読み、`PlanHub.java` 40–42、65–95 行で認証記録を読み、サインイン後にモデルを取得。これらの前に通知を提示する画面がない。`PlanPanel.java` 17–21 行の初回案内はプラン利用の説明 |
-| 送信範囲の明示と許可（2.4、3.1） | 対応済 | `PlanPanel.java` 52–75 行と `MainActivity.java` 349–353 行。AI は明示的に有効化し、履歴・検索は初期オフ。スマホは毎問確認。USB は `Panels.java` 192–229 行で接続と送信を別々に確認。`DirectClient.java` 45–63 行で回数と無操作時間を制限 |
-| 他人による送信の防止（3.1） | **不足** | 他人への提供、プラン・トークンの共用、アカウントの自動切替を認めない。USB は許可後、`core/Protocol.java` 40–55 行から `core/Book.java` 231–267 行へ直接送信要求が届く。機器・操作者を認証せず、他人の操作を技術的に除外できない |
-| バックグラウンド利用（3.1） | 未検証 | 定期的な推論処理はなく、`MainActivity.java` 104–122 行で `onStop` 時に切断・停止。`onPause` だけでは停止しない。画面ロックや分割表示時の新規受付を実機で確認する。バックグラウンドでの推論への同意は取得していない |
-| 停止・解除（2.4） | 対応済 | `PlanAccount.java` 34–41、100–114 行で更新用トークンの失効を要求し、端末のトークンを削除。登録の対応は保持。`PlanHub.java` 88–90 行で解除未確認時に設定を案内。`Plan.java` 17–19 行の固定値は確認日の [公開 OIDC 設定](https://auth.openai.com/.well-known/openid-configuration) と一致。再確認が必要 |
-| 無償利用と利用枠（3.1） | 対応済 | `PlanPanel.java` 34–39、65–77 行から有料版や開発者への支払いを経ずに利用できる。本人の対象プラン・利用枠・クレジットの条件は残る。[利用条件の案内](../NOTICE.md#openai-との接続と商標) |
-| 安全管理・利用者支援・権利（2.3–2.5、4、5） | 未検証 | [セキュリティ](../SECURITY.md) に事故時の連絡、[通知](../PRIVACY.md) に利用目的・保存・削除・子どもの個人情報の送信禁止を記載。地域別の通知・同意・最小化、受付体制、最終配布物とブランドの適用条件は配布者が確認する |
+| 事前通知と同意（利用条件 2.3、2.4） | 対応済。`PrivacyNotice` が版付きの[通知](../PRIVACY.md)を表示。`MainActivity` と `KanaApp` は同意前に共有文、履歴、認証情報を開かず、同意しなければ終了。後から取り消せる | 実際の提供者・問い合わせ先、対象者の年齢、提供地域ごとの法令と同意要件 |
+| USB 経由の本人操作（3.1） | 対応済。`Panels` で機器・範囲を明示し `UsbApproval` で Android の本人確認。60 秒未満の結果だけを同じ接続候補、会話、登録、機種、セッションに使用。`UsbLink`、`DirectClient`、`PlanNet` は切断・非アクティブ・送信直前の権限も確認 | 本人確認画面、実機ロック・USB 取り外し時の通知順。確認後に別人がキーを押したかは識別できない。本人が両機器と配線を管理し、離れる前に切断する |
+| [登録](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)と[アカウント管理](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) | 対応済。`PlanHub` の端末用 ID と `PlanAccount` の登録別 ID を再利用。新規追加だけ動的登録。再認証は保存している ID トークンを認可先へのヒントに使用。本人確認後だけ選択を変更。最大 8 登録。`Shelf`、設定、下書きは登録ごと、旧版は登録 1 | 実際の別ワークスペース・同一メール表示、旧 APK からの更新と再ログイン。選択済み登録への誤送信を避けるため、切替前に会話を確認する |
+| [推論権限とエラーの扱い](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) | 対応済。`Plan`、`PlanAccount`、`PlanNet` で有効な本人確認と `chatgpt.tokens.use.direct` の付与を分離。設定で希望した場合だけ `prompt=consent`。HTTP 状態、応答形式、限定したエラーコード・項目名と要求 ID をメモリーで区別 | 実プロバイダーの応答、認可取消、権限変更、失効通知と利用可能モデル。認証・推論を自動でやり直さない |
+| [利用中の表示と上限到達](https://developers.openai.com/siwc/ui-ux-guidelines) | 対応済。`PlanPanel` はプラン利用を許可した登録の初回だけ、モデル取得失敗時にも案内。`MainActivity` にプラン使用中と利用状況へのリンク。上限時は送信を止め［ChatGPT の利用状況を管理］を主操作にする。USB 中も停止して移動できる | 実際の使用状況ページ、初回案内、表示サイズ、ブラウザーからの復帰 |
 
-### 公式ガイドとの差
+`subscription_sharing_user_not_eligible`（403）は選択した利用者・ワークスペース・ポリシーを確認します。`subscription_sharing_usage_limit_exceeded`（429）は[利用状況](https://chatgpt.com/settings/usage)を確認します。アプリ単位の上限もあり、プランの残量や回復時刻は推定しません。`detail` の自由文からエラーコードを推測しません。更新用トークンの失効が確認できた場合だけ、使用できないトークンを除いて同じ登録でのログインを促します。制限回避のためのアカウント・課金手段の自動切替はありません。
 
-| 資料 | 判定 | rc4 の挙動と対応案 |
-| --- | --- | --- |
-| [登録・再認証](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) ・ [アカウント管理](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) | **不足** | `PlanAccount.java` 7–40 行は 1 登録のみ。メールの一部を伏せて表示し、同じ登録を再利用する。複数登録の分離、追加・選択は未実装。保持中の ID トークンを `id_token_hint` に使わない。ヒントなしのアカウント選択も資料に記載がある。単一登録に限定できる条件を確認する |
-| [権限不足・障害時の処理](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) | **不足** | `PlanAccount.java` 43–48 行で推論権限のない新規登録を受け付けず、本人確認のみ成功した状態は保存しない。`Plan.java` 53–95 行でエラーを分類するが、`PlanNet.java` 25–31、100–110 行の診断は要求 ID やエラーの対象項目を保持しない。必要な診断だけを安全に扱う設計を検討する |
-| [プラン利用の表示](https://developers.openai.com/siwc/ui-ux-guidelines) | **不足** | `PlanHub.java` 32–39 行の初回案内はモデル取得にも成功したとき。`MainActivity.java` 233–237、467–481 行に利用表示と設定リンクがあるが、USB 中はリンクが無効で、上限到達時の主操作になっていない。設定へ安全に移る案内を優先する |
-| [モデルと推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) ・ [制約](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) | 未検証 | `Plan.java` 231–243 行のモデル選択と HTTP 送信形式はソースで確認。実際に選べるモデル、Web 検索、利用枠、ワークスペースの許可はアカウントに依存する |
+### 引き続き確認する項目
 
-### 公開前の判断項目
+| 項目 | 判定と根拠 |
+| --- | --- |
+| 独自名、利用目的、無償利用（1、2.2、3.1、5） | 対応済。マニフェストの「ポケかな 接続」と初回登録名が一致。[README](../README.md) に非公式・無償と明記。機器の所有者が自分のプランで質問するためのアプリ。他者へのサービスや汎用 API 中継、既存の ChatGPT スレッドへの接続は提供しない |
+| 本人確認と秘密の管理（1、2.3） | 対応済。`PlanCallback` と `Plan` はシステムブラウザー、ループバック、毎回新しい state・nonce・PKCE、署名・発行元・対象者・期限・登録の検証。`PlanVault` は Android Keystore と AES-GCM を使用。`PlanNet` は HTTPS の宛先を限定、転送を禁止。アプリのバックアップは無効 |
+| 明示範囲、バックグラウンド処理と解除（2.4、3.1） | 対応済。初期値は 1 問、履歴・検索オフ。自動推論の定期実行なし。新しい質問が 15 分ないと停止。`PlanAccount.logout` は選択した更新用トークンの失効を試み、一時障害時のみ待機後に 1 回再試行。端末のトークンを消去し、遠隔解除の未確認を案内。会話削除とログアウトは別操作 |
+| [モデル・推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)と[利用条件の差](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) | 未検証。返された表示対象のモデル、付与された権限と利用枠に従う。[公式ヘルプ](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)の対応 OSS の説明は個別の利用保証ではない。過去版の実機は Pro。Free を含む他プラン、rc5 の本番利用は未検証 |
+| 安全管理・利用者支援・権利（2.3–2.5、4、5） | 未検証。[運用上の注意](../SECURITY.md)と[ライセンス](../NOTICE.md)を配布条件に照らして再点検。アプリ内の本人確認・同意だけで物理的な共用やインシデントを防ぎ切ることはできない |
 
-`./tools/test-direct.sh --loopback` で架空データによる認証・応答 659 項目、検索とセッション 1,129 項目、ローカルの認証コールバック 37 項目、表示と 4 機種の模擬対話を確認しました。この試験の資格情報はメモリー上の代用品です。Android Keystore やブラウザーの画面遷移、通知への同意を検証するものではありません。
+### 公開判断の前に
 
-- [ ] 起動・共有・更新時を含め、個人データの処理前に利用者が通知を受け、必要な同意を与えるか断れることを確認する。アプリで行うなら会話や共有本文を読む前に通知し、拒否時には該当処理へ進めない。配布文書の同梱だけでは提示の確認はできない。
-- [ ] USB の新規質問を Android で本人が一問ずつ承認する方法など、他人の入力で送信されない対策を検討する。ロック・分割画面・切断時の挙動を検証し、許可のないバックグラウンド送信を防ぐ。
-- [ ] 公式ガイドとの差を解消するか、提供元に適用範囲を確認する。複数登録を扱うなら、資格情報に加え会話・履歴も登録ごとに分ける。制限回避のための切替は行わない。
-- [ ] 公開時の提供者、問い合わせ先、非公開の事故連絡手順、適用法、配布物の出所と使用権を確認する。`tools/direct-deps.sh` と `tools/direct-build.sh` には OpenAI Devkit への依存がない。Devkit 由来のコードや文書が混入していないことは別途出所を確認する。
-- [ ] 承認を得た試験環境で、初回の許可・拒否、再認証、利用上限、停止、ログアウト、失効未確認時の案内、端末再起動後の状態を確認する。過去版の実機結果や模擬試験によって rc4 の動作を保証しない。
+- [ ] 展開したソースから [試験](TESTING.md) を再現し、署名対象の APK と同じ通知・ライセンス・4 機種・設定であることを確認する。
+- [ ] 提供者、問い合わせ先、事故時の非公開連絡手段、適用法、年齢要件、配布する内容と商標・利用条件を確認する。提供形態を変える場合は適用される認証手順も再確認する。
+- [ ] 本人の許可がある環境で端末更新、拒否・取消・再認可・登録切替、停止と解除・再起動を確認する。未確認の実機動作や各プランを保証しない。
+- [ ] 配布、署名、認証や実際の AI 試験について、それぞれ必要な判断を受けてから行う。

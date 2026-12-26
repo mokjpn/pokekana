@@ -67,13 +67,14 @@ public final class Book {
     /** Only earlier successful relay turns of this conversation are used as context. */
     public static final class Work {
         public final String id, question;
+        public final boolean usb;
         public final List<Turn> history;
         // Immutable display settings captured at submission. Never stored in a conversation.
         public final Profile display;
         Work(String sessionId, Turn request, List<Turn> turns,int historyLimit,Profile display) {
             this.display=display;
             id=sessionId+request.ticket;
-            question=request.question;
+            question=request.question;usb=request.usb;
             ArrayList<Turn> h=new ArrayList<>();
             for(int i=turns.size()-1; i>=0 && h.size()<Math.min(100,historyLimit); i--) {
                 Turn t=turns.get(i);

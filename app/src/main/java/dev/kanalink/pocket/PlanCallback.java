@@ -15,10 +15,13 @@ final class PlanCallback implements Closeable {
     private volatile Socket reading;
     final Attempt attempt;
     PlanCallback(String host,String client,int seconds)throws Exception{
+        this(host,client,seconds,"",false);
+    }
+    PlanCallback(String host,String client,int seconds,String hint,boolean consent)throws Exception{
         loopback=InetAddress.getByAddress(new byte[]{127,0,0,1});
         listener=new ServerSocket(0,4,loopback);
         try {
-            attempt=new Attempt(host,client,listener.getLocalPort());
+            attempt=new Attempt(host,client,listener.getLocalPort(),hint,consent);
             deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(seconds);
         }catch(Exception e){listener.close();throw e;}
     }

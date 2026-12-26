@@ -25,7 +25,7 @@ PINS = {
     ASSETS + "usb-serial-MIT.txt": "6f467d3d79c5d31734881fb83e082e84512bde05d3f7893e0e8373fd0d2b5d2c",
     ASSETS + "usb-serial-NOTICE.txt": "c7469d6dfd7f3edf3106a5437e5fbb65feaba20eccc868ff584d463311c38823",
     ASSETS + "Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "docs/vx4-preview.png": "fdd7a6c3d5448e98479685dd1dd376aea8be48ed8531a5d4ae4253ea4e78b1ba",
+    "docs/vx4-preview.png": "1e2ebfbc0d7cd6a3289f89f8aeebba2e7bd89fe569a1cf16d02585d00b60b5bf",
 }
 SOURCES = re.compile(
     r"(?:\.gitignore|\.gitattributes|(?:README|CHANGELOG|NOTICE|SECURITY|PRIVACY)\.md|"
@@ -33,7 +33,7 @@ SOURCES = re.compile(
     r"app/src/main/(?:AndroidManifest\.xml|res/(?:drawable/ic_pocket|values/styles)\.xml|"
     r"java/dev/kanalink/pocket/(?:(?:core|usb)/)?[A-Z][A-Za-z0-9]*\.java)|"
     r"terminal/(?:(?:PB2|AI2|E5|VX4)\.BAS|README\.md|SHA256SUMS\.txt|build\.sh|send\.c)|"
-    r"tests/(?:[A-Z][A-Za-z0-9]*\.java|[a-z0-9_]+\.py)|tools/[a-z0-9-]+\.(?:sh|py))"
+    r"tests/(?:[A-Z][A-Za-z0-9]*\.java|[a-z0-9_]+\.py|ui-pom\.xml)|tools/[a-z0-9-]+\.(?:sh|py))"
 )
 IGNORED = (
     "build/file", ".env", "signing/file", "archive.p12", "release.jks", "private.auth",

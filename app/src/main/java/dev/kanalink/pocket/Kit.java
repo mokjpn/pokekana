@@ -59,6 +59,17 @@ final class Kit {
         return b;
     }
     Button secondary(String tag,String label,Runnable click){return button(tag,label,WHITE,INK,click);}
+    Button fold(LinearLayout host,String tag,String label,View details){
+        details.setVisibility(View.GONE);
+        Button toggle=button(tag,label+"  ▾",PAPER,GREEN,()->{});
+        toggle.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        toggle.setOnClickListener(v->{
+            boolean expand=details.getVisibility()!=View.VISIBLE;
+            details.setVisibility(expand?View.VISIBLE:View.GONE);
+            toggle.setText(label+(expand?"  ▴":"  ▾"));
+        });
+        block(host,toggle,5);block(host,details,0);return toggle;
+    }
     EditText edit(String tag,String hint,int length) {
         EditText t=new EditText(context);
         t.setTag(tag); t.setHint(hint);t.setHintTextColor(0xff637a74);t.setTextColor(INK);t.setTextSize(16);

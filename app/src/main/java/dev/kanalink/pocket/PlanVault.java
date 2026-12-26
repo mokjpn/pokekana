@@ -14,6 +14,7 @@ import java.util.Arrays;
 /** The auth record never enters app backups, shared storage, logs, clipboard or the conversation DB. */
 final class PlanVault implements PlanAccount.Store {
     private static final String ALIAS="KanaLink-direct-v1";
+    private static final int LIMIT=180000*PlanAccount.MAX_RECORDS;
     private final AtomicFile file;
     PlanVault(Context c) {file=new AtomicFile(new File(c.getNoBackupFilesDir(),"private.auth"));}
     private SecretKey key(boolean create)throws Exception{
@@ -30,7 +31,7 @@ final class PlanVault implements PlanAccount.Store {
         byte[] data;
         try(InputStream in=file.openRead()){
             ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[2048];
-            for(int n;(n=in.read(buf))!=-1;){Plan.require(n>0&&out.size()+n<=180000);out.write(buf,0,n);}
+            for(int n;(n=in.read(buf))!=-1;){Plan.require(n>0&&out.size()+n<=LIMIT);out.write(buf,0,n);}
             data=out.toByteArray();
         }catch(FileNotFoundException empty){if(!file.getBaseFile().exists())return null;throw empty;}
         Plan.require(data.length>29&&data[0]==1);
@@ -46,7 +47,7 @@ final class PlanVault implements PlanAccount.Store {
         cipher.updateAAD(ALIAS.getBytes(StandardCharsets.US_ASCII));
         byte[] plain=text.getBytes(StandardCharsets.UTF_8),encrypted;
         try{encrypted=cipher.doFinal(plain);}finally{Arrays.fill(plain,(byte)0);}
-        Plan.require(cipher.getIV().length==12&&encrypted.length+13<=180000);
+        Plan.require(cipher.getIV().length==12&&encrypted.length+13<=LIMIT);
         FileOutputStream out=file.startWrite();
         try{
             out.write(1);out.write(cipher.getIV());out.write(encrypted);

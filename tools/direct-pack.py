@@ -9,7 +9,7 @@ if len(list((w/'dex').glob('*.dex'))) != 1:
     sys.exit('Unexpected number of DEX files')
 if b'chatgpt.tokens.use.direct' not in data['classes.dex']:
     sys.exit('Missing login client')
-for name in ('pokekana-MIT.txt', 'usb-serial-MIT.txt', 'usb-serial-NOTICE.txt', 'Apache-2.0.txt'):
+for name in ('PRIVACY.md', 'pokekana-MIT.txt', 'usb-serial-MIT.txt', 'usb-serial-NOTICE.txt', 'Apache-2.0.txt'):
     if data.get('assets/' + name) != (w/'assets'/name).read_bytes():
         sys.exit('Missing license: ' + name)
 with ZipFile(w/'packed.apk','w') as z:

@@ -22,11 +22,25 @@ final class Plan {
     static final String NEW="dynamic_agent_client", SCOPE="openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
     static final String CALLBACK="/auth/callback";
     static final SecureRandom RANDOM=new SecureRandom();
+    // Actions are hints to the UI, never a request to retry, change billing or switch user.
+    enum Action {
+        NONE(""), USAGE("プランまたはアプリの利用上限"), CHECK_USAGE("利用制限を確認"),
+        CONSENT("プランの許可を確認"), LOGIN("ログインを確認"), CHECK_ACCOUNT("選択した登録を確認"),
+        EXPIRED("ログイン失効"), RESTRICTED("この操作は利用対象外");
+        final String summary;
+        Action(String summary){this.summary=summary;}
+        boolean usage(){return this==USAGE||this==CHECK_USAGE;}
+    }
+    static final String NO_PERMISSION="ログイン済みです。プラン利用は未許可です。AI を使うには利用を許可してください。";
     static final class Fault extends IOException {
         final boolean invalidRefresh,expiredCode;
-        Fault(String message) { this(message,false); }
-        Fault(String message,boolean invalidRefresh){this(message,invalidRefresh,false);}
-        Fault(String message,boolean invalidRefresh,boolean expiredCode){super(message);this.invalidRefresh=invalidRefresh;this.expiredCode=expiredCode;}
+        final Action action;
+        String shape="",code="",param="";
+        Fault(String message){this(message,Action.NONE);}
+        Fault(String message,Action action){this(message,action,false);}
+        Fault(String message,Action action,boolean expiredCode){
+            super(message);this.action=action;invalidRefresh=action==Action.EXPIRED;this.expiredCode=expiredCode;
+        }
     }
     static final String INVALID="公式応答の形式または本人確認を検証できませんでした。";
     static void require(boolean ok) throws Fault {
@@ -51,46 +65,77 @@ final class Plan {
         return error(status,body,false,true);
     }
     private static Fault error(int status,JSONObject body,boolean refreshing,boolean inference) {
+        Fault result=classify(status,body,refreshing,inference);
         JSONObject nested=body.optJSONObject("error");
+        result.shape=nested!=null?"error.object":body.has("error")?"error":body.has("detail")?"detail":
+                body.has("code")?"code":body.length()==0?"empty.object":"object";
+        String value=errorCode(body,nested,inference);
+        if(value.matches("[a-zA-Z][a-zA-Z0-9_.-]{0,79}"))result.code=value;
+        result.param=parameter(nested==null?body:nested);
+        return result;
+    }
+    private static String errorCode(JSONObject body,JSONObject nested,boolean inference){
         String code=nested==null?body.optString("error",""):nested.optString("code","");
-        if(code.isEmpty()||(inference&&code.equals("null")))code=body.optString("code","");
+        if(code.isEmpty()||code.equals("null"))code=body.optString("code","");
+        // A type may identify an inference error, never an expired refresh token.
+        if(inference&&nested!=null&&(code.isEmpty()||code.equals("null")))code=nested.optString("type","");
+        return code.equals("null")?"":code;
+    }
+    // Field names only. Do not copy arbitrary text in error.param, detail or message.
+    private static String parameter(JSONObject error){
+        String value=error.optString("param","");
+        if(value.length()>80)return "";
+        if(value.matches("tools(?:\\[\\d{1,3}\\]|\\.\\d{1,3})?(?:\\.type)?"))return "tools";
+        if(value.matches("model|input|instructions|tool_choice|stream|store|reasoning(?:\\.effort)?|service_tier|include"))return value;
+        return "";
+    }
+    private static Fault classify(int status,JSONObject body,boolean refreshing,boolean inference) {
+        JSONObject nested=body.optJSONObject("error");
+        String code=errorCode(body,nested,inference);
         // Only inference interprets error.type. Token handling must still require error.code.
         if(inference){
-            if(nested!=null&&(code.isEmpty()||code.equals("null")))code=nested.optString("type","");
             switch(code){
                 case "model_not_found":return new Fault("選んだモデルが見つからないか、利用できません。モデル一覧を確認してください。");
                 case "context_length_exceeded":return new Fault("質問と履歴がモデルの入力上限を超えました。履歴の設定を確認してください。");
-                case "insufficient_quota":return new Fault("利用可能な枠が不足しています。利用状況を確認してください。");
+                case "insufficient_quota":return new Fault("利用可能な枠が不足しています。利用状況を確認してください。",Action.CHECK_USAGE);
                 case "rate_limit_exceeded":return new Fault("短時間の利用制限です。時間をおいてください。");
                 case "server_error":return new Fault("サービス側で処理に失敗しました。自動再送はありません。");
             }
         }
         if(refreshing && Arrays.asList("invalid_grant","invalid_refresh_token","token_expired","refresh_token_expired",
                 "refresh_token_invalidated","refresh_token_reused").contains(code))
-            return new Fault("ログインの更新期限が切れました。もう一度ログインしてください。",true);
+            return new Fault("ログインが失効しました。同じ登録でログインし直してください。",Action.EXPIRED);
         switch(code) {
-            case "subscription_sharing_user_not_eligible":return new Fault("このプランまたはワークスペースでは利用できません。");
-            case "subscription_sharing_route_not_supported":return new Fault("この通信先はプランの対象外です。送信を停止しました。");
-            case "invalid_client":return new Fault("アプリの登録を確認できませんでした。");
+            case "subscription_sharing_user_not_eligible":return new Fault("選択したアカウントやワークスペースの利用条件を確認してください。管理者の設定で制限される場合もあります。",Action.RESTRICTED);
+            case "subscription_sharing_route_not_supported":return new Fault("この通信先はプランの対象外です。送信を停止しました。",Action.RESTRICTED);
+            case "invalid_client":return new Fault("アプリの登録を確認できませんでした。",Action.RESTRICTED);
             case "access_denied": return new Fault("ログインが取り消されたか、アクセスが許可されませんでした。");
-            case "subscription_sharing_usage_limit_exceeded":return new Fault("プランまたはアプリの上限です。ChatGPT の利用状況を確認してください。");
+            case "subscription_sharing_usage_limit_exceeded":return new Fault("プランまたはアプリの上限に達しました。ChatGPT の利用状況を確認してください。",Action.USAGE);
             case "subscription_sharing_usage_unavailable":case "subscription_sharing_user_unavailable":
                 return new Fault("プランの利用状況を確認できません。時間をおいてください。");
-            case "subscription_sharing_unsupported_capability":return new Fault("このモデルや機能はプランで利用できません。別のモデルを選択してください。");
-            case "chatpass_v2_scope_not_authorized":case "chatpass_v2_invalid_authorization_context":
-                return new Fault("このアカウントでプラン利用が許可されていません。");
-            case "invalid_grant":return new Fault("ログインの有効時間を過ぎました。再度ログインしてください。",false,true);
-            case "subscription_sharing_invalid_user":case "invalid_token":return new Fault("利用者を確認できません。接続設定から再認証してください。");
+            case "subscription_sharing_unsupported_capability":
+                String field=parameter(nested==null?body:nested);
+                if(field.equals("tools")||field.equals("tool_choice"))
+                    return new Fault("この設定で Web 検索を利用できません。検索の設定とモデルを確認してください。自動再送はありません。");
+                return new Fault("このモデルや機能はプランで利用できません。モデルと設定を確認してください。");
+            case "chatpass_v2_scope_not_authorized":case "insufficient_scope":
+                return new Fault("プランの利用許可を確認できません。必要なら許可を見直してください。",Action.CONSENT);
+            case "chatpass_v2_invalid_authorization_context":
+                return new Fault("この登録で利用できる権限を確認してください。",Action.RESTRICTED);
+            case "invalid_grant":return new Fault("ログインの有効時間を過ぎました。再度ログインしてください。",Action.LOGIN,true);
+            case "subscription_sharing_invalid_user":return new Fault("利用者を確認できません。選択した登録と利用許可を確認してください。",Action.CHECK_ACCOUNT);
+            case "invalid_token":return new Fault("認証情報を確認できません。接続設定からログイン状態を確認してください。",Action.LOGIN);
             default:
                 if(inference){
-                    if(status==429)return new Fault("利用制限の種類を特定できません。ChatGPT の利用状況を確認してください。");
-                    if(status==401)return new Fault("認証が受け付けられませんでした。ログイン状態を確認してください。");
-                    if(status==403)return new Fault("この操作が許可されませんでした。プランとモデルの利用許可を確認してください。");
+                    if(status==429)return new Fault("利用制限の種類を特定できません。ChatGPT の利用状況を確認してください。",Action.CHECK_USAGE);
+                    if(status==401)return new Fault("認証が受け付けられませんでした。ログイン状態を確認してください。",Action.LOGIN);
+                    if(status==403)return new Fault("この操作が許可されませんでした。プランとモデルの利用許可を確認してください。",Action.RESTRICTED);
                     if(status>=500&&status<=599)return new Fault("サービス側でエラーが発生しました。自動再送はありません。");
                     return new Fault("回答が完了しませんでした。自動再送はありません。");
                 }
-                if(status==429)return new Fault("利用制限中です。ChatGPT の利用状況を確認してください。");
-                if(status==401||status==403)return new Fault("ログインまたはプランの利用許可を確認してください。");
+                if(status==429)return new Fault("利用制限中です。ChatGPT の利用状況を確認してください。",Action.CHECK_USAGE);
+                if(status==401)return new Fault("ログイン状態と選んだ登録を確認してください。",Action.LOGIN);
+                if(status==403)return new Fault("プランの利用条件を確認してください。",Action.RESTRICTED);
                 return new Fault(status==0?"回答が完了しませんでした。自動再送はありません。":
                         "公式サービスに接続できませんでした（HTTP "+status+"）。自動再送はありません。");
         }
@@ -144,9 +189,17 @@ final class Plan {
     static boolean client(String id) {return id!=null&&id.matches("[A-Za-z0-9._~-]{3,256}")&&!NEW.equals(id);}
     static final class Attempt {
         final String state=random(), nonce=random(),verifier=random(),callback,authorized,host;
+        private final String hint;
+        private final boolean consent;
         Attempt(String host,String authorized,int port) throws Exception {
+            this(host,authorized,port,"",false);
+        }
+        Attempt(String host,String authorized,int port,String hint,boolean consent) throws Exception {
             require(host.matches("urn:uuid:[a-f0-9-]{36}")&&port>=1024&&port<65536);
             require(authorized.isEmpty()||client(authorized));
+            require(!authorized.isEmpty()||(hint.isEmpty()&&!consent));
+            require(hint.isEmpty()||hint.length()<=32768&&hint.matches("[a-zA-Z0-9_-]+\\.[a-zA-Z0-9_-]+\\.[a-zA-Z0-9_-]+"));
+            this.hint=hint;this.consent=consent;
             this.host=host;this.authorized=authorized;this.callback="http://127.0.0.1:"+port+CALLBACK;
         }
         String url()throws Exception{
@@ -154,7 +207,9 @@ final class Plan {
             return AUTH+"?"+form("client_id",authorized.isEmpty()?NEW:authorized,"ext_agent_host_id",host,
                 "response_type","code","scope",SCOPE,"resource",RESOURCE,"redirect_uri",callback,
                 "state",state,"nonce",nonce,"code_challenge_method","S256","code_challenge",challenge)
-                +(authorized.isEmpty()?"&"+form("agent_name_hint","ポケかな 接続"): "");
+                +(authorized.isEmpty()?"&"+form("agent_name_hint","ポケかな 接続"): "")
+                +(hint.isEmpty()?"":"&"+form("id_token_hint",hint))
+                +(consent?"&prompt=consent":"");
         }
         Grant accept(String target)throws Exception {
             require(target.startsWith(CALLBACK+"?")&&target.length()<=8192&&target.indexOf('#')<0);
@@ -218,10 +273,12 @@ final class Plan {
         String sub=string(claims,"sub",512);require(subject.isEmpty()||subject.equals(sub));
         return claims;
     }
-    static void permissions(String scopes)throws Fault{
+    static boolean permitted(String scopes){
         Set<String> values=new HashSet<>(Arrays.asList(scopes.split(" +")));
-        if(!values.contains("chatgpt.tokens.use.direct")||!values.contains("resource.invoke"))
-            throw new Fault("ChatGPT プランの利用許可がありません。対象プランと承認内容を確認してください。");
+        return values.contains("chatgpt.tokens.use.direct")&&values.contains("resource.invoke");
+    }
+    static void permissions(String scopes)throws Fault{
+        if(!permitted(scopes))throw new Fault(NO_PERMISSION,Action.CONSENT);
     }
     static final class Model {
         final String slug,label;

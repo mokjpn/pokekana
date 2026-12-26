@@ -29,23 +29,32 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     Book book;
     Profile profile;
     boolean needsModel;
-    DirectClient relay;
+    volatile DirectClient relay;
     private PlanHub plan;
     private PlanPanel settings;
     private Button usage;
     private final Handler main=new Handler(Looper.getMainLooper());
-    private final Runnable planTick=()->{if(this.alive&&this.foreground&&relay!=null)render();};
+    private boolean checkQueued;
+    private final Runnable planTick=()->{checkQueued=false;checkSession();};
+    private int slot=-1;
+    private volatile boolean resumed,consented,fullScreen;
+    private volatile UsbLink.Item authorizedPort;
+    private final UsbApproval approval=new UsbApproval(this);
+    private boolean initial=true;
+    private final Map<Integer,Map<String,String>> localDrafts=new HashMap<>();
     private Panels panels;
     private LinearLayout root;
     private PocketScreen screen;
-    private LinearLayout reviewHeader;
+    private LinearLayout reviewHeader,history,controls,review,actions;
+    private Button diagnostics,signIn,usageLimit,explain;
+    private TextView connection;
     private TextView origin,answer,citations;
     private TextView mode,notice,position,turnInfo,question,inputHint,usbInfo;
     private Button session,create,model,older,newer,previous,next,send,demo,usbButton,service,hand;
     private EditText draft;
     private int selected=-1, page=1, visibleCount;
     private boolean working,alive,foreground;
-    private final Map<String,String> drafts=new HashMap<>();
+    private Map<String,String> drafts;
     private final Map<String,Integer> places=new HashMap<>();
     private final Runnable refresh=this::dataChanged;
     private Bundle saved;
@@ -54,12 +63,67 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     private String replyTarget,parked="";
 
     @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        alive=true;saved=state;
-        kit=new Kit(this);prefs=getSharedPreferences("prefs",MODE_PRIVATE);
-        shelf=((KanaApp)getApplication()).shelf;
-        plan=((KanaApp)getApplication()).plan;
+        // Do not open a previous book, the vault or an incoming share until accepted.
+        consented=PrivacyNotice.accepted(this);
+        super.onCreate(consented?state:null);
+        alive=true;saved=consented?state:null;
+        kit=new Kit(this);
+        if(consented)prepare();else PrivacyNotice.first(this);
+    }
+    void page(ScrollView scroll){
+        if(Build.VERSION.SDK_INT>=35){
+            scroll.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                v.setPadding(i.left,i.top,i.right,i.bottom);return insets;
+            });
+        }
+        setContentView(scroll);
+    }
+    boolean consentGiven(){return consented&&alive&&!isFinishing()&&PrivacyNotice.accepted(this);}
+    void acceptNotice(){
+        if(consented||!resumed||!alive||isFinishing())return;
+        if(!PrivacyNotice.set(this,true)){toast("同意を保存できませんでした。空き容量を確認してください。");return;}
+        consented=true;prepare();plan.attach(this);
+    }
+    void declineNotice(){
+        setIntent(new Intent());shared=null;finishAndRemoveTask();
+    }
+    boolean canWithdraw(){return plan!=null&&!plan.busy&&!working;}
+    void withdrawNotice(){
+        if(!canWithdraw())return;
+        consented=false;leaveSession();plan.detach(this);
+        if(!PrivacyNotice.set(this,false))toast("同意の取り消しを保存できませんでした。端末の空き容量を確認してください。");
+        declineNotice();
+    }
+    private void prepare(){
+        plan=((KanaApp)getApplication()).hub();
         settings=new PlanPanel(this,plan);
+        TextView opening=kit.text("会話を開いています…",16,GREEN,true);
+        opening.setGravity(Gravity.CENTER);setContentView(opening);
+    }
+    void storageFailure(){
+        LinearLayout column=kit.column();
+        kit.block(column,kit.text("認証記録を開けません。端末のロックと空き容量を確認してください。保存した会話は削除しません。",16,INK,false),32);
+        kit.block(column,kit.secondary("retry-local","開き直す",()->plan.start(PlanHub.Task.LOCAL)),12);
+        kit.block(column,kit.secondary("notice","データの扱い",()->PrivacyNotice.show(this)),6);
+        page(kit.scroll(column));
+    }
+    void selectShelf(int chosen){
+        if(chosen==slot){render();return;}
+        if(!consentGiven()||!resumed)return;
+        if(shelf!=null){
+            leaveSession();settings.close();panels.background();
+            if(book!=null)drafts.put(book.id,draft.getText().toString());
+            if(shelf.observer==refresh)shelf.observer=null;
+            usb.dispose();
+        }
+        slot=chosen;working=false;manual=false;replyTarget=null;parked="";
+        selected=-1;page=1;visibleCount=0;places.clear();book=null;send=null;
+        drafts=localDrafts.computeIfAbsent(slot,i->new HashMap<>());
+        if(saved!=null&&saved.getInt("slot",0)!=slot)saved=null;
+        prefs=getSharedPreferences(Shelf.prefs(slot),MODE_PRIVATE);
+        shelf=((KanaApp)getApplication()).shelf(slot);
+        shelf.observer=refresh;
         // Do not reinterpret an old preference as a picker index or as another connector.
         int id;
         try {id=prefs.getInt("model",Profile.PB1000);} catch(ClassCastException bad){id=-1;}
@@ -67,12 +131,20 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         profile=needsModel?Profile.preset(Profile.PB1000):profileFor(id);
         usb=new UsbLink(this,this);panels=new Panels(this);
         build();
-        if(state==null)receive(getIntent());else shared=state.getString("share");
+        if(initial){
+            if(saved==null)receive(getIntent());else shared=saved.getString("share");
+            setIntent(new Intent());initial=false;
+        }else shared=null;
         work(shelf::current,this::activate);
     }
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        setIntent(i); receive(i);offerShare();
+        if(!consentGiven()||initial){setIntent(i);return;}
+        if(Intent.ACTION_SEND.equals(i.getAction())){
+            if(relay!=null||approval.waiting())leaveSession();
+            if(plan.busy){toast("認証後にもう一度共有してください。");return;}
+            receive(i);offerShare();
+        }
     }
     private void receive(Intent i){
         if(!Intent.ACTION_SEND.equals(i.getAction())||!"text/plain".equals(i.getType()))return;
@@ -85,16 +157,16 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         } catch(RuntimeException invalid) { toast("共有された本文を読めませんでした"); }
     }
     private void offerShare(){
-        if(shared==null||book==null||!foreground)return;
+        if(shared==null||book==null||!resumed||!consentGiven()||plan.busy)return;
         String proposed=shared; shared=null;
-        Book.Turn forTurn=book.pendingManual();
+        Book original=book;Book.Turn forTurn=book.pendingManual();
         int limit=forTurn==null?Book.PHONE_LIMIT:Book.ANSWER_LIMIT;
         if(proposed.length()>limit){toast("共有は "+limit+" 文字までです");return;}
         new AlertDialog.Builder(this).setTitle(forTurn==null?"共有テキストを下書きに追加":"手動回答の下書きに追加")
                 .setMessage("リンク先は開きません。追加後に編集・確認できます。\n\n"+proposed)
                 .setNegativeButton("取消",null)
                 .setPositiveButton("追加",(d,w)->{
-                    if(book.pendingManual()!=forTurn){toast("質問が変わりました。もう一度確認してください");return;}
+                    if(!consentGiven()||book!=original||book.pendingManual()!=forTurn){toast("質問が変わりました。もう一度確認してください");return;}
                     String old=draft.getText().toString();
                     String combined=old.isEmpty()?proposed:old+"\n"+proposed;
                     if(combined.length()>limit){toast("下書きと合わせて "+limit+" 文字を超えます");return;}
@@ -102,32 +174,56 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
                 }).show();
     }
     @Override protected void onStart(){
-        super.onStart();foreground=true;shelf.observer=refresh;
-        dataChanged();offerShare();
+        super.onStart();foreground=true;
+        if(shelf!=null&&consentGiven())shelf.observer=refresh;
+    }
+    private void fullScreenState(){
+        fullScreen=!isInMultiWindowMode()&&!isInPictureInPictureMode();
+        if(!fullScreen&&(relay!=null||approval.waiting()))leaveSession();
+    }
+    @Override public void onMultiWindowModeChanged(boolean multi,android.content.res.Configuration config){
+        super.onMultiWindowModeChanged(multi,config);fullScreenState();
     }
     @Override protected void onResume(){
-        super.onResume();plan.attach(this);
+        super.onResume();resumed=true;fullScreenState();
+        if(plan==null)return;
+        if(!consentGiven()){declineNotice();return;}
+        plan.attach(this);approval.resume();checkSession();dataChanged();offerShare();
     }
     @Override protected void onPause(){
-        plan.detach(this);super.onPause();
+        resumed=false;
+        if(plan!=null)plan.detach(this);
+        if(!approval.waiting()&&relay!=null&&(authorizedPort!=null||book!=null&&book.waiting()))leaveSession();
+        super.onPause();
     }
     @Override protected void onStop(){
         foreground=false;
-        if(shelf.observer==refresh)shelf.observer=null;
-        usb.disconnect();disarm();settings.close();panels.background();
+        if(shelf!=null&&shelf.observer==refresh)shelf.observer=null;
+        if(!approval.waiting())leaveSession();
+        if(settings!=null)settings.close();
+        if(panels!=null)panels.background();
         super.onStop();
     }
-    @Override protected void onDestroy() {
-        alive=false; main.removeCallbacks(planTick); settings.close();usb.dispose(); disarm();
+    @Override protected void onDestroy(){
+        alive=false;resumed=false;
+        if(plan!=null)plan.detach(this);
+        leaveSession();main.removeCallbacks(planTick);
+        if(settings!=null)settings.close();
+        if(usb!=null)usb.dispose();
         super.onDestroy();
     }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        if(request==UsbApproval.REQUEST){approval.result(result);return;}
+        super.onActivityResult(request,result,data);
+    }
     @Override protected void onSaveInstanceState(Bundle out){
-        if(book!=null) {
+        if(consentGiven()&&book!=null) {
+            out.putInt("slot",slot);
             out.putString("book",book.id);out.putString("draft",draft.getText().toString());
             out.putBoolean("manual",manual);out.putString("reply",replyTarget);out.putString("parked",parked);
             out.putInt("turn",selected);out.putInt("page",page);
         }
-        out.putString("share",shared);
+        if(consentGiven())out.putString("share",shared);
         super.onSaveInstanceState(out);
     }
 
@@ -135,16 +231,17 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     <T> void work(Callable<T> job,Done<T> complete) {
         if(working)return;
         working=true;render();
+        Shelf origin=shelf;
         shelf.worker.execute(()->{
             try{
                 T result=job.call();
                 runOnUiThread(()->{
-                    if(!alive)return;
+                    if(!consentGiven()||origin!=shelf)return;
                     working=false;complete.accept(result);render();plan.present();
                 });
             } catch(Exception e){
                 runOnUiThread(()->{
-                    if(!alive)return;
+                    if(!consentGiven()||origin!=shelf)return;
                     working=false;
                     String why=e instanceof Book.Problem||e instanceof IllegalArgumentException?
                             e.getMessage():"端末内の会話を読み書きできません。空き容量を確認してください";
@@ -210,59 +307,54 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         root=k.column();
         int maxWidth=Math.min(getResources().getDisplayMetrics().widthPixels,k.dp(620));
         scroll.addView(root,new FrameLayout.LayoutParams(maxWidth,-2,Gravity.CENTER_HORIZONTAL));
-        k.inset(root,16,14);
-        if (Build.VERSION.SDK_INT>=35) {
-            scroll.setOnApplyWindowInsetsListener((v,insets)->{
-                android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
-                v.setPadding(i.left,i.top,i.right,i.bottom); return insets;
-            });
-        }
-        setContentView(scroll);
+        k.inset(root,14,10);page(scroll);
         LinearLayout title=k.row();
-        LinearLayout identity=k.column();
-        k.block(identity,k.text("ポケかな 接続",22,INK,true),0);
-        mode=k.text("",12,GREEN,true); mode.setTag("mode");k.block(identity,mode,4);
-        k.cell(title,identity,1,0);
-        usbButton=k.button("usb","USB 接続",PALE,GREEN,()->panels.usb());
-        k.cell(title,usbButton,0,4); k.block(root,title,0);
-        // The last AI stage is session feedback, independent of the selected display page.
+        k.cell(title,k.text("ポケかな 接続",19,INK,true),1,0);
+        service=k.button("service","AI 接続",PALE,GREEN,()->{if(relay!=null)leaveSession();else plan.open();});
+        usbButton=k.button("usb","USB 接続",GREEN,WHITE,()->panels.usb());
+        k.cell(title,service,0,4);k.cell(title,usbButton,0,6);k.block(root,title,0);
+        LinearLayout statusRow=k.row();
+        mode=k.text("",13,GREEN,true);mode.setTag("mode");
+        k.cell(statusRow,mode,1,0);
+        usage=k.button("usage","利用状況 ↗",PAPER,GREEN,this::usageSettings);
+        usage.setVisibility(View.GONE);k.cell(statusRow,usage,0,4);
+        k.block(root,statusRow,4);
+        signIn=k.button("first-login","Continue with ChatGPT",0xff000000,WHITE,()->plan.start(PlanHub.Task.LOGIN));
+        signIn.setFilterTouchesWhenObscured(true);signIn.setVisibility(View.GONE);k.block(root,signIn,3);
         notice=k.text("",14,DANGER,true);notice.setTag("notice");
         notice.setVisibility(View.GONE);notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        k.block(root,notice,6);
-
-        usage=k.button("usage","利用状況を管理  ↗",PAPER,GREEN,()->{
-            new AlertDialog.Builder(this).setTitle("ChatGPT の設定を開きますか")
-                .setMessage("ブラウザーに移ると USB と自動対話が終了します。")
-                .setNegativeButton("取消",null).setPositiveButton("開く",(d,w)->openBrowser(Plan.USAGE)).show();
-        });usage.setVisibility(View.GONE);k.block(root,usage,0);
-        usbInfo=k.note("");usbInfo.setTag("usb-status");usbInfo.setVisibility(View.GONE);
-        k.block(root,usbInfo,5);
+        usageLimit=k.button("usage-limit","ChatGPT の利用状況を管理 ↗",GREEN,WHITE,this::usageSettings);
+        usageLimit.setVisibility(View.GONE);k.block(root,usageLimit,6);
+        explain=k.fold(root,"ai-detail","AI の詳細",notice);
+        explain.setVisibility(View.GONE);
+        connection=k.note("");connection.setTag("usb-summary");connection.setVisibility(View.GONE);
+        k.block(root,connection,1);
         LinearLayout sessions=k.row();
         session=k.secondary("sessions","会話を読込中…",()->{
             if(book==null)work(shelf::current,this::activate);else panels.sessions();
         });
         session.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);session.setMaxLines(1);
         create=k.button("new","＋ 新規",PALE,GREEN,()->panels.create());
-        k.cell(sessions,session,1,0);k.cell(sessions,create,0,8);k.block(root,sessions,15);
+        k.cell(sessions,session,1,0);k.cell(sessions,create,0,8);k.block(root,sessions,8);
 
         LinearLayout device=k.column();k.inset(device,12,10);device.setBackground(k.panel(INK,18,0));
         model=k.button("model","",INK,WHITE,()->panels.profile());
         model.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);k.inset(model,3,2);
         model.setMinimumHeight(k.dp(39));model.setMinHeight(k.dp(39));k.block(device,model,0);
         screen=new PocketScreen(this);k.block(device,screen,3);
-        LinearLayout controls=k.row();
+        controls=k.row();
         previous=k.button("previous","前ページ",PALE,INK,()->turnPage(-1));
         next=k.button("next","次ページ",PALE,INK,()->turnPage(1));
         position=k.text("",15,WHITE,true);position.setGravity(Gravity.CENTER);position.setTag("page");
         k.cell(controls,previous,1.3f,0);k.cell(controls,position,1,4);k.cell(controls,next,1.3f,4);
-        k.block(device,controls,12);k.block(root,device,12);
-        LinearLayout history=k.row();
+        k.block(device,controls,12);k.block(root,device,9);
+        history=k.row();
         older=k.secondary("older","前の対話",()->choose(selected-1));
         newer=k.secondary("newer","次の対話",()->choose(selected+1));
         turnInfo=k.text("",13,SECONDARY,true);turnInfo.setTag("turn");turnInfo.setGravity(Gravity.CENTER);
         k.cell(history,older,1,0);k.cell(history,turnInfo,1,4);k.cell(history,newer,1,4);k.block(root,history,9);
 
-        LinearLayout review=k.column();review.setTag("review");review.setBackground(k.panel(WHITE,12,EDGE));k.inset(review,13,8);
+        review=k.column();review.setTag("review");review.setBackground(k.panel(WHITE,12,EDGE));k.inset(review,11,4);
         reviewHeader=k.row();
         origin=k.text("",13,SECONDARY,true);origin.setTag("turn-kind");
         Button detail=k.button("detail","全文を見る",WHITE,GREEN,()->panels.detail(selected));
@@ -276,7 +368,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
 
         draft=k.edit("draft","かな・英数字で入力",Book.PHONE_LIMIT);
         draft.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        draft.setMinLines(2);draft.setMaxLines(5);draft.setGravity(Gravity.START|Gravity.TOP);
+        draft.setMinLines(1);draft.setMaxLines(5);draft.setGravity(Gravity.START|Gravity.TOP);
         draft.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int n,int c){}
             public void onTextChanged(CharSequence s,int a,int n,int c){}
@@ -284,17 +376,19 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         });
         k.block(root,draft,8);
         inputHint=k.note("");inputHint.setTag("input-hint");k.block(root,inputHint,6);
-        LinearLayout actions=k.row();
+        actions=k.row();
         demo=k.button("demo","デモを試す",PALE,GREEN,()->send(true));
         send=k.button("send","エコー送信",GREEN,WHITE,()->send(false));
         k.cell(actions,demo,1,0);k.cell(actions,send,1.2f,8);k.block(root,actions,10);
 
         LinearLayout links=k.row();
         hand=k.button("manual","手動で対話",PAPER,GREEN,()->panels.manual());
-        service=k.button("service","AI 接続",PALE,GREEN,()->{if(relay!=null)disarm();else plan.open();});
+
         Button help=k.button("help","使い方",PAPER,GREEN,()->panels.help());
-        k.cell(links,hand,1.25f,0);k.cell(links,service,1,3);k.cell(links,help,.86f,3);
-        k.block(root,links,4);
+        k.cell(links,hand,1.15f,0);k.cell(links,help,1,3);
+        usbInfo=k.note("");usbInfo.setTag("usb-status");
+        diagnostics=k.fold(root,"usb-diagnostics","通信診断",usbInfo);
+        diagnostics.setVisibility(View.GONE);k.block(root,links,1);
     }
     private TextView excerpt(String tag,int lines) {
         TextView text=kit.text("",16,INK,false);
@@ -320,25 +414,27 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         if(send==null)return;
         int length=draft.length();
         boolean answer=replyTarget!=null;
-        boolean available=book!=null&&!working&&!book.fault()&&(answer||(!book.waiting()&&!usb.busy()));
+        boolean available=book!=null&&!working&&!plan.busy&&!book.fault()&&(answer||(!book.waiting()&&!usb.busy()));
         send.setEnabled(available&&length>0&&!draft.getText().toString().trim().isEmpty()&&(relay==null||relay.available()));
-        draft.setEnabled(!working);
+        draft.setEnabled(!working&&!plan.busy);
         boolean pbPanel=profile.supportsK2() && usb.busy() && !answer;
         draft.setVisibility(pbPanel?View.GONE:View.VISIBLE);
+        actions.setVisibility(pbPanel?View.GONE:View.VISIBLE);
+        demo.setVisibility(relay==null?View.VISIBLE:View.GONE);
         if(pbPanel) {
-            String context=manual?"手動回答は質問を受け取ったら入力できます。":
-                    relay!=null?(book.waiting()?"WAIT が出たら 5 で回答を確認します。":
-                    relay.remaining()>0?"プランへの送信はあと "+relay.remaining()+" 回です。":"新しい質問は USB 切断 → AI 終了 → AI 接続で再設定します。") :
-                    usbTesting?profile.terminal()+" で TEST を送ると長文、それ以外はエコーです。":profile.terminal()+" に入力した文字をそのまま返します。";
-            if(relay!=null&&!relay.receipt().isEmpty())context=relay.receipt()+"\n"+context;
-            inputHint.setText(context+"\n1 質問　3 最新　2 次頁　8 前頁　7 再受信\n4・6 履歴　9 ページ情報　0 終了\nスマホの表示は最後に通信したページです。");
+            String context=manual?"質問が届いたらここで回答できます。":
+                    relay!=null?(book.waiting()?"WAIT が出たら 5 で確認":
+                    relay.remaining()>0?"1 質問　3 最新　2・8 ページ　4・6 履歴":"新しい質問は［AI 終了］後にもう一度接続してください。") :
+                    usbTesting?"TEST で長文、ほかはエコーです。":"ポケコンに入力した文字をそのまま返します。";
+            if(relay!=null&&!relay.receipt().isEmpty()&&!book.waiting())context=relay.receipt()+"\n"+context;
+            inputHint.setText(context);
             return;
         }
-        String note=manual?"手動対話 ・ 自動送信なし":relay==null?"エコーは端末内で動きます":"プランを使用 ・ あと "+relay.remaining()+" 回";
+        String note=manual?"手動対話":relay==null?"端末内でエコー":"質問";
         inputHint.setText((answer?"確認後に回答を保存します":usb.busy()?"USB 通信中はポケコンから入力":note)+"　"+length+(answer?" / 2048":" / 512"));
     }
     private void send(boolean isDemo){
-        if(working||book==null)return;
+        if(working||book==null||!consentGiven()||plan.busy)return;
         Book.Turn pending=book.pendingManual();
         if(pending!=null){
             if(isDemo)panels.copyQuestion(pending);
@@ -451,47 +547,65 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
                 new AlertDialog.Builder(MainActivity.this).setTitle(source.host+" を開きますか")
                     .setMessage("外部のサイトです。ブラウザーに移ると USB と自動対話が終了します。\n\n"+source.url)
                     .setNegativeButton("取消",null).setPositiveButton("開く",(d,w)->{
-                        if(foreground&&book!=null&&!book.waiting())PlanHub.source(MainActivity.this,source);
+                        if(resumed&&consentGiven()&&book!=null&&!book.waiting()){leaveSession();PlanHub.source(MainActivity.this,source);}
                     }).show();
             }
         },start,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
     void render(){
         if(!alive||root==null)return;
-        boolean ready=book!=null&&!working;
+        boolean ready=book!=null&&!working&&!plan.busy&&!approval.waiting();
         boolean available=ready&&!usb.busy()&&!book.waiting();
         Book.Turn pending=book==null?null:book.pendingManual();
         syncManual(pending);
         boolean answering=pending!=null;
-        mode.setText(answering?"手動対話  /  回答待ち":manual?"手動対話  /  自動送信なし":
-                relay==null?"端末内の会話  /  AI オフ":ready&&book.waiting()?
-                (usb.busy()?"AI 回答待ち  /  WAIT は 5 で確認":"AI 回答を待っています…"):relay.remaining()>0?"ChatGPT プラン使用中  /  "+relay.label:"プラン送信の受付終了");
-        if(relay!=null){
-            mode.append(relay.history>0?"\n履歴送信オン ・ 同じ会話と入力元の直近 "+relay.history+" 往復まで":"\n履歴送信オフ ・ この質問だけ");
-            mode.append(relay.web?"\nWeb 検索オン ・ 必要なときだけ検索":"\nWeb 検索オフ");
+        PlanAccount.View registration=plan.account.view();
+        boolean first=available&&!manual&&relay==null&&!registration.registered&&book.size()==0;
+        Plan.Action action=relay==null?Plan.Action.NONE:relay.action();
+        boolean limited=action.usage();
+        if(action!=Plan.Action.NONE){
+            mode.setText("AI 停止 ・ "+action.summary);
+        }else if(relay!=null){
+            String phase=book!=null&&book.waiting()?"回答待ち":relay.remaining()>0?"あと "+relay.remaining()+" 回":"受付終了";
+            mode.setText("ChatGPT プラン使用中 ・ "+phase+"\n"+relay.label
+                    +" ・ "+(relay.history>0?"履歴 "+relay.history+" 往復":"履歴オフ")+" ・ Web "+(relay.web?"オン":"オフ"));
+        }else{
+            String login=registration.expired?"再ログインが必要":!registration.logged?"未ログイン":
+                    !registration.allowed?"プラン未許可":"ログイン済み";
+            mode.setText(answering?"手動対話 ・ 回答待ち":manual?"手動対話 ・ 自動送信なし":
+                    plan.busy?"AI 設定を確認中…":first?"AI オフ ・ ログインは任意です。OpenAI の認証画面が開きます。":
+                    "AI オフ ・ "+login);
         }
-        mode.setTextColor(relay==null?GREEN:DANGER);
+        mode.setTextColor(action!=Plan.Action.NONE?DANGER:relay==null?GREEN:INK);
         hand.setText(answering?"質問を取消":manual?"エコーに戻る":"手動で対話");
         hand.setEnabled((available||ready&&answering)&&relay==null);
-        usage.setVisibility(relay!=null?View.VISIBLE:View.GONE);
-        usage.setEnabled(!usb.busy()&&available);
-        main.removeCallbacks(planTick);
-        if(relay!=null&&relay.remaining()>0&&foreground)main.postDelayed(planTick,15000);
-        service.setText(relay!=null?"AI 終了":"AI 接続");
-        service.setEnabled(available&&!manual);
-        if(plan.busy)service.setText("認証状況");
+        hand.setVisibility(relay==null&&(!usb.busy()||answering)?View.VISIBLE:View.GONE);
+        usage.setVisibility(relay!=null&&!limited?View.VISIBLE:View.GONE);
+        usageLimit.setVisibility(limited?View.VISIBLE:View.GONE);
+        usage.setEnabled(book!=null&&!book.waiting()&&!working);
+        // Rendering, history reads and repeated status checks are not new questions.
+        // Never let a burst of USB polls postpone the inactivity check.
+        if(relay!=null&&resumed&&!checkQueued){
+            checkQueued=main.postDelayed(planTick,Math.min(15000,relay.idleMillisLeft()));
+        }
+        service.setText(plan.busy?"認証状況":relay!=null?"AI 終了":"AI 接続");
+        service.setEnabled(relay!=null||plan.busy||(available&&!manual));
+        signIn.setVisibility(first?View.VISIBLE:View.GONE);
+        service.setVisibility(first||manual?View.GONE:View.VISIBLE);
         usbButton.setText(usb.busy()?usb.stopping()?"切断中…":"USB 切断":"USB 接続");
-        usbButton.setEnabled((available||usb.busy())&&!usb.stopping());
+        usbButton.setEnabled((usb.busy()||available&&(relay==null||relay.available()))&&!usb.stopping());
         session.setEnabled(available);create.setEnabled(available);model.setEnabled(available);
         demo.setText(answering?"質問を表示":"デモを試す");
         demo.setEnabled(ready&&answering||available&&relay==null&&!book.fault());
         send.setText(answering?"回答を確認":manual?"質問を確定":relay==null?"エコー送信":"AI に送信");
-        model.setText(needsModel?"機種を選び直してください（仮表示 32×4） ▾":profile.name()+"　"+profile.cols+"×"+profile.rows+"　"+profile.encoding()+(usb.busy()?"":"  ▾"));
+        model.setText(needsModel?"機種を選び直してください（仮表示 32×4） ▾":"機種　"+profile.name()+"　"+profile.cols+"×"+profile.rows+(profile.supportsK2()?"":"　"+profile.encoding())+(usb.busy()?"":"  ▾"));
         inputState();
 
         if(book==null)return;
         session.setText("会話　"+book.name+"  ▾");
         int count=book.size();
+        history.setVisibility(count>1?View.VISIBLE:View.GONE);
+        review.setVisibility(count>0?View.VISIBLE:View.GONE);
         older.setEnabled(selected>0);newer.setEnabled(selected+1<count);
         int pages=0;
         if(selected<0 || selected>=count){
@@ -527,34 +641,121 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
             if(t.mode==Book.Mode.RELAY&&t.answer.endsWith(PocketText.SHORTENED))
                 status="長文のため末尾を省略"+(status.isEmpty()?"":" ・ "+status);
             showReview(t,kind,status);
+            if(pages==1&&profile.supportsK2()&&status.isEmpty()&&t.sources.isEmpty()
+                    &&(t.mode==Book.Mode.RELAY||t.mode==Book.Mode.MANUAL)){
+                question.setVisibility(View.GONE);answer.setVisibility(View.GONE);
+            }
         }
+        controls.setVisibility(pages>1?View.VISIBLE:View.GONE);
         position.setText(pages==0?"表示見本":page+" / "+pages);previous.setEnabled(page>1);next.setEnabled(page<pages);
         if(book.fault())notice("保存に失敗しました。自動再送はしません");
     }
     private boolean usbTesting;
-    void connect(UsbLink.Item item,int baud,boolean flow,Wire.End end,int delay,boolean demoMode){
-        if(needsModel||!profile.hasTerminal()||!foreground||working||book.waiting()||usb.busy())return;
-        if(relay!=null&&!relay.available()){notice("送信の上限または期限です。AI 終了後に接続を設定してください。");return;}
+    boolean inFront(){return resumed&&alive&&consentGiven();}
+    boolean mayArm(UsbLink.Item item){
+        return inFront()&&fullScreen&&!manual&&book!=null&&relay!=null&&relay.available()
+                &&!working&&!book.waiting()&&!plan.busy&&!usb.busy()&&usb.permitted(item);
+    }
+    void connect(UsbLink.Item item,int baud,boolean flow,Wire.End end,int delay,boolean demoMode,DirectClient agreed){
+        if(needsModel||!profile.hasTerminal()||!inFront()||working||plan.busy||book.waiting()||usb.busy()||agreed!=relay)return;
+        if(relay!=null){
+            if(!fullScreen){notice("USB で AI を使うときはアプリを全画面にしてください。");return;}
+            if(!relay.available()){notice("送信の上限または期限です。AI 終了後に接続を設定してください。");return;}
+            approval.request(item,()->{
+                authorizedPort=item;
+                startConnection(item,baud,flow,end,delay,false);
+            });
+        }else startConnection(item,baud,flow,end,delay,demoMode);
+    }
+    private void startConnection(UsbLink.Item item,int baud,boolean flow,Wire.End end,int delay,boolean demoMode){
+        if(relay!=null&&authorizedPort!=item)return;
         Protocol host=new Protocol(profile,book,true,manual?Book.Mode.MANUAL:relay!=null?Book.Mode.RELAY:demoMode?Book.Mode.DEMO:Book.Mode.ECHO,relay,this::viewed);
-        usbTesting=demoMode && relay==null && !manual;
+        usbTesting=demoMode&&relay==null&&!manual;
+        usbInfo.setVisibility(View.GONE);diagnostics.setText("通信診断  ▾");
         usb.start(item,profile.model,baud,flow,end,delay,host);render();
     }
     @Override public void permission(boolean ok){panels.permitted(ok);}
+    @Override public void invalidated(){
+        if(approval.waiting()||relay!=null)leaveSession();
+    }
     @Override public void status(String message){
         if(!alive)return;
+        if((!usb.busy()||usb.stopping())&&authorizedPort!=null)disarm();
         root.setKeepScreenOn(usb.busy()&&!usb.stopping());
-        usbInfo.setText(message);usbInfo.setVisibility(View.VISIBLE);
-        if(!usb.busy())render();
-        else usbButton.setEnabled(!usb.stopping());
+        usbInfo.setText(message);
+        if(!usb.busy()){
+            usbInfo.setVisibility(View.GONE);
+            diagnostics.setText("通信診断  ▾");
+        }
+        diagnostics.setVisibility(View.VISIBLE);
+        String state=message.contains("要求待ち")?"要求待ち":message.contains(" bps / ")?"通信中":message.split("\n",2)[0];
+        if(!usb.busy()||usb.stopping())state=message.split("\n",2)[0];
+        else state="USB ・ "+state;
+        connection.setText(state);connection.setVisibility(View.VISIBLE);
+        if(!usb.busy())render();else usbButton.setEnabled(!usb.stopping());
     }
-    boolean planAvailable(){return alive&&foreground&&book!=null&&!working&&!usb.busy()&&!manual&&relay==null&&!book.waiting();}
+    boolean planAvailable(){return inFront()&&book!=null&&!working&&!usb.busy()&&!manual&&relay==null&&!book.waiting();}
     void showPlan(){settings.show();}
-    void showPlanWelcome(){settings.welcome();}
-    boolean openBrowser(String address){return alive&&foreground&&PlanHub.browser(this,address);}
-    void planError(String error){runOnUiThread(()->{if(alive)notice("直近の AI 処理　"+error);});}
-    void disarm(){
-        if(relay!=null){relay.close();relay=null;render();}
+    boolean openBrowser(String address){return inFront()&&PlanHub.browser(this,address);}
+    private void usageSettings(){
+        if(book==null||book.waiting()||!inFront())return;
+        if(relay!=null&&relay.action().usage()){
+            leaveSession();openBrowser(Plan.USAGE);return;
+        }
+        new AlertDialog.Builder(this).setTitle("ChatGPT の設定を開きますか")
+            .setMessage("ブラウザーに移ると USB と自動対話が終了します。")
+            .setNegativeButton("取消",null).setPositiveButton("開く",(d,w)->{leaveSession();openBrowser(Plan.USAGE);}).show();
     }
-    void notice(String msg){notice.setText(msg);notice.setVisibility(msg==null?View.GONE:View.VISIBLE);}
+    void enablePlan(Plan.Model model,int budget,int history,boolean web){
+        PlanAccount.View v=plan.account.view();
+        if(!planAvailable()||plan.busy||!v.allowed||slot!=v.slot||!plan.choices.contains(model))return;
+        if(!fullScreen||!approval.unlocked(false)){
+            toast("画面のロックを解除し、全画面で開始してください。");return;
+        }
+        final long generation=v.generation;
+        final Book chosen=book;
+        final DirectClient[] created=new DirectClient[1];
+        created[0]=new DirectClient(plan.account,model,budget,history,web,
+                message->planError(created[0],message),generation,SystemClock::elapsedRealtimeNanos,plan.network,
+                fromUsb->{
+                    if(!resumed||!fullScreen||!consented||relay!=created[0]||book!=chosen
+                            ||plan.account.view().generation!=generation||!approval.unlocked(fromUsb))return false;
+                    return fromUsb?usb.carrying(authorizedPort):authorizedPort==null&&!usb.busy();
+                });
+        prefs.edit().putString("plan-model",model.slug).apply();
+        relay=created[0];settings.close();notice(null);render();
+    }
+    void planError(String message){planError(relay,message);}
+    private void planError(DirectClient source,String message){
+        runOnUiThread(()->{
+            if(alive&&source!=null&&relay==source){
+                plan.report(source,message);notice("直近の AI 処理　"+message);
+                if(source.action()!=Plan.Action.NONE){
+                    explain.setVisibility(View.VISIBLE);notice.setVisibility(View.GONE);
+                }
+                render();
+            }
+        });
+    }
+    void leaveSession(){
+        approval.cancel();
+        disarm();
+        if(usb!=null&&usb.busy()&&!usb.stopping())usb.disconnect();
+    }
+    private void checkSession(){
+        if(!resumed||relay==null)return;
+        if(relay.expired()||!approval.unlocked(authorizedPort!=null)){
+            leaveSession();notice("画面ロックまたは 15 分間の無操作で AI を停止しました。");
+        }else render();
+    }
+    void disarm(){
+        authorizedPort=null;main.removeCallbacks(planTick);checkQueued=false;
+        if(relay!=null){DirectClient old=relay;relay=null;old.close();render();}
+    }
+    void notice(String msg){
+        if(notice==null)return;
+        explain.setVisibility(View.GONE);explain.setText("AI の詳細  ▾");
+        notice.setText(msg);notice.setVisibility(msg==null?View.GONE:View.VISIBLE);
+    }
     void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
 }

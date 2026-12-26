@@ -13,10 +13,10 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.4.3-rc4"
+VERSION = "0.4.3-rc5"
 NAME = "pokekana-" + VERSION
 PACKAGE = "dev.kanalink.pocket.direct"
-CODE = 12
+CODE = 13
 ASSETS = "app/src/main/assets/"
 LICENSES = ("usb-serial-MIT.txt", "usb-serial-NOTICE.txt", "Apache-2.0.txt")
 SOURCES = {"PB2": (142, 4391), "AI2": (134, 4114), "E5": (145, 4399), "VX4": (102, 3398)}
@@ -76,7 +76,7 @@ def kit_files():
 
 def apk_entries(data):
     expected = {"AndroidManifest.xml", "classes.dex", "resources.arsc", "res/drawable/ic_pocket.xml",
-                "assets/pokekana-MIT.txt"} | {"assets/" + n for n in LICENSES}
+                "assets/pokekana-MIT.txt", "assets/PRIVACY.md"} | {"assets/" + n for n in LICENSES}
     with ZipFile(io.BytesIO(data)) as apk:
         require(len(apk.namelist()) == len(expected) and set(apk.namelist()) == expected
                 and not apk.comment, "Unexpected APK entries. Use v2/v3 signing without v1.")
@@ -94,6 +94,7 @@ def approved_apk(args, files):
     require(digest(unsigned) == args.unsigned_sha256.lower(), "Unexpected unsigned APK digest")
     raw = apk_entries(unsigned)
     require(apk_entries(signed) == raw, "APK payload mismatch")
+    require(raw["assets/PRIVACY.md"] == files["PRIVACY.md"], "Privacy notice mismatch")
     require(raw["assets/pokekana-MIT.txt"] == files["LICENSE"]
             and all(raw["assets/" + p] == files[ASSETS + p] for p in LICENSES), "License mismatch")
     # Check the same snapshot that will be archived, even if input files are later changed.

@@ -9,7 +9,7 @@
 ソース一式の最上位で Python 3.9 以降を使います。Git、Android SDK、シリアル機器は不要です。
 
 ```sh
-python3 tools/release-kit.py pokekana-0.4.3-rc4-basic-kit.zip
+python3 tools/release-kit.py pokekana-0.4.3-rc5-basic-kit.zip
 python3 tests/release_kit.py
 ```
 
@@ -23,7 +23,7 @@ python3 tests/release_kit.py
 | `LICENSE`、`NOTICE.md`、`PRIVACY.md`、`app/src/main/assets/` | 自作部分の許諾文、外部ライセンス、データの扱い |
 | `SHA256SUMS.txt` | この一覧自体を除くキット内の全ファイルの SHA-256 |
 
-`.LOAD` はテキストエディターで保存し直さず、そのまま送ります。送信バイト数とハッシュは [検証表](TESTING.md) にあります。ZIP を展開し、中の `pokekana-0.4.3-rc4` に移動して `shasum -a 256 -c SHA256SUMS.txt` で照合できます。ZIP 自体のハッシュは、入手元が提示する値と別途照合してください。
+`.LOAD` はテキストエディターで保存し直さず、そのまま送ります。送信バイト数とハッシュは [検証表](TESTING.md) にあります。ZIP を展開し、中の `pokekana-0.4.3-rc5` に移動して `shasum -a 256 -c SHA256SUMS.txt` で照合できます。ZIP 自体のハッシュは、入手元が提示する値と別途照合してください。
 
 ## 署名済み APK も入れる場合
 
@@ -33,14 +33,14 @@ python3 tests/release_kit.py
 4. `ANDROID_HOME` を設定し、次の 4 項目をすべて指定します。環境変数は順に、署名済み APK のパス、整列済み未署名 APK のパス、その承認済みハッシュ、元の署名証明書のハッシュです。値に秘密鍵やパスワードを使いません。
 
 ```sh
-python3 tools/release-kit.py pokekana-0.4.3-rc4-with-app.zip \
+python3 tools/release-kit.py pokekana-0.4.3-rc5-with-app.zip \
   --signed-apk "$SIGNED_APK" \
   --unsigned-apk "$ALIGNED_APK" \
   --unsigned-sha256 "$APPROVED_SHA256" \
   --cert-sha256 "$EXPECTED_CERT_SHA256"
 ```
 
-ツールは 4 機種の行数・改行・終端・ハッシュを照合します。APK 同梱時は署名者 1 件、署名検証、整列、アプリ ID `dev.kanalink.pocket.direct`、versionCode 12、0.4.3-rc4、起動 Activity、宣言権限 INTERNET、8 エントリーすべての内容とライセンスを照合します。追加されるのは `APK/pokekana-0.4.3-rc4.apk` だけです。署名鍵、未署名 APK、ビルド用フォルダー、履歴、端末の設定、実験ログ、ROM やメーカーの PDF は同梱しません。
+ツールは 4 機種の行数・改行・終端・ハッシュを照合します。APK 同梱時は署名者 1 件、署名検証、整列、アプリ ID `dev.kanalink.pocket.direct`、versionCode 13、0.4.3-rc5、起動 Activity、宣言権限 INTERNET、9 エントリーすべての内容、プライバシー通知とライセンスを照合します。追加されるのは `APK/pokekana-0.4.3-rc5.apk` だけです。署名鍵、未署名 APK、ビルド用フォルダー、履歴、端末の設定、実験ログ、ROM やメーカーの PDF は同梱しません。
 
 ## 公開前の確認
 

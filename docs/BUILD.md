@@ -1,10 +1,10 @@
 # Android アプリのビルド
 
-[ポケかな](../README.md) のバージョン 0.4.3-rc4 を、macOS または Linux でビルドします。SDK 付属のコマンドを使う構成です。この版のソースを展開し、`app/` と `tools/` があるディレクトリで実行してください。
+[ポケかな](../README.md) のバージョン 0.4.3-rc5 を、macOS または Linux でビルドします。SDK 付属のコマンドを使う構成です。この版のソースを展開し、`app/` と `tools/` があるディレクトリで実行してください。
 
 ## 入手方法を選ぶ
 
-導入後に初めて起動する前や、他のアプリから共有する前に [プライバシー通知](../PRIVACY.md) を確認してください。rc4 はアプリ内でこの通知を自動表示しません。配布を検討する場合は [SIWC の確認](RELEASE.md#siwc-の確認) も参照してください。
+[プライバシー通知](../PRIVACY.md) は APK にも入ります。起動時は初回・旧版からの更新とも、同意後に会話や登録を開きます。配布を検討する場合は [SIWC の確認](RELEASE.md#siwc-の確認) も参照してください。
 
 このソースにはインストール用 APK を含みません。**ソースのタグがあることだけでは、署名済み APK が提供されているかは分かりません。**
 
@@ -41,9 +41,9 @@ python3 --version
 
 | 項目 | 値 |
 | --- | --- |
-| 出力 | `build/direct/pokekana-0.4.3-rc4.apk` |
+| 出力 | `build/direct/pokekana-0.4.3-rc5.apk` |
 | アプリ ID | `dev.kanalink.pocket.direct` |
-| バージョン | `0.4.3-rc4`（versionCode 12） |
+| バージョン | `0.4.3-rc5`（versionCode 13） |
 | API レベル | 最小 26、対象 35 |
 | 宣言する権限 | `android.permission.INTERNET`。USB は接続機器ごとに許可 |
 | 署名の確認 | `build/direct/verified.txt` |
@@ -53,14 +53,14 @@ python3 --version
 
 ### 既存の鍵で別途署名する場合
 
-`./tools/direct-build.sh --unsigned` は鍵を作成・参照せず、整列済みの `build/direct/pokekana-0.4.3-rc4-aligned-unsigned.apk` を作って終了します。未署名のままではインストールできません。既存アプリを更新する場合は、そのアプリの署名者が同じ証明書を使用します。[配布前の照合とキット作成](PACKAGE.md) を参照してください。
+`./tools/direct-build.sh --unsigned` は鍵を作成・参照せず、整列済みの `build/direct/pokekana-0.4.3-rc5-aligned-unsigned.apk` を作って終了します。未署名のままではインストールできません。既存アプリを更新する場合は、そのアプリの署名者が同じ証明書を使用します。[配布前の照合とキット作成](PACKAGE.md) を参照してください。
 
 ## 3. 署名と内容を確認する
 
 取得したファイルのパスに合わせて `APK` を設定します。SDK のある PC で次を実行します。
 
 ```sh
-APK=build/direct/pokekana-0.4.3-rc4.apk
+APK=build/direct/pokekana-0.4.3-rc5.apk
 BT="$ANDROID_HOME/build-tools/35.0.0"
 shasum -a 256 "$APK"
 "$BT/apksigner" verify --verbose --print-certs "$APK"
@@ -83,6 +83,8 @@ adb install -r "$APK"
 
 **すでに同じアプリ ID の別署名版があると、上書きできません。** 同じ鍵を使うか、既存のアプリを保ったまま別の端末で試してください。アンインストールやデータ消去をすると端末内の会話と認証情報を失います。USB デバッグは導入後にオフにできます。
 
-起動後は AI オフのまま［デモを試す］→［次ページ］を選びます。`2 / 3` と濁点付きのカナが表示されたら [実機の操作ガイド](USAGE.md) へ進めます。
+通知に同意後、AI オフのまま［デモを試す］→［次ページ］を選びます。`2 / 3` と濁点付きのカナが表示されたら [実機の操作ガイド](USAGE.md) へ進めます。USB 経由で AI を使う場合は Android の画面ロックと、システムの本人確認機能が必要です。
+
+旧版からの更新時は、以前の会話と機種設定、認証記録を最初の登録で読みます。保存済みの会話 DB を移動しません。認証記録は次回の更新時に複数登録用の形式に変わります。旧 APK へのダウングレードやアプリデータの復元による互換性は確認していません。
 
 [実機を使わないテスト](TESTING.md) · [ライセンス](../NOTICE.md)

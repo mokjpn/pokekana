@@ -7,7 +7,7 @@ Android アプリ、PB2.BAS、AI2.BAS、E5.BAS、VX4.BAS、転送ツール、テ
 ### 配布物ごとの表示
 
 - ソースと BASIC 転送キットは `Copyright (c) 2026 mokjpn` を含む `LICENSE` を保持します。改変、再配布、商用利用の際も自作部分には同じ MIT の著作権表示と許諾文を残します。
-- Android APK では `assets/pokekana-MIT.txt` に自作部分の許諾文を入れ、下記 USB ライブラリの MIT、追加クレジット、Apache-2.0 の全文を一緒に格納します。アプリの［使い方］→［ライセンス］から確認できます。署名済み APK を配布する場合もこれらを保持します。
+- Android APK では `assets/pokekana-MIT.txt` に自作部分の許諾文を入れ、下記 USB ライブラリの MIT、追加クレジット、Apache-2.0 の全文を一緒に格納します。プライバシー通知は `assets/PRIVACY.md` に収録します。ライセンスはアプリの［使い方］→［ライセンス］から確認できます。署名済み APK を配布する場合もこれらを保持します。
 - 転送キットは APK の有無にかかわらずライセンス資料も含みます。BASIC 単体の実行に USB ライブラリや Android SDK は不要です。
 
 ## 依存関係
@@ -17,6 +17,7 @@ Android アプリ、PB2.BAS、AI2.BAS、E5.BAS、VX4.BAS、転送ツール、テ
 | [usb-serial-for-android 3.9.0](https://github.com/mik3y/usb-serial-for-android/tree/3.9.0) | APK に組み込む USB 通信ライブラリ。配布元の [MIT License](app/src/main/assets/usb-serial-MIT.txt) と [追加クレジット](app/src/main/assets/usb-serial-NOTICE.txt) を同梱します |
 | [HexDump.java](https://github.com/mik3y/usb-serial-for-android/blob/3.9.0/usbSerialForAndroid/src/main/java/com/hoho/android/usbserial/util/HexDump.java) | 上記ライブラリに含まれる Android Open Source Project 由来のクラス。Copyright (C) 2006 The Android Open Source Project。[Apache License 2.0](app/src/main/assets/Apache-2.0.txt) を APK に同梱します |
 | [android-json 0.0.20131108.vaadin1](https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.pom) | Apache-2.0。ホスト PC のテスト専用。Android 版は OS の `org.json` を使います |
+| [Robolectric 4.16.1](https://github.com/robolectric/robolectric)・[JUnit 4.13.2](https://github.com/junit-team/junit4) | Android 画面の模擬試験用。順に MIT・EPL-1.0。テストランタイム、Android の試験用 JAR、推移的な依存物は再配布しません |
 | [libusb 1.0](https://github.com/libusb/libusb) | 転送ツールをビルドする PC 側で使用します。[LGPL-2.1-or-later](https://github.com/libusb/libusb/blob/master/COPYING)。ライブラリ本体やリンク済みバイナリの配布は行いません |
 
 ### Android の USB 通信
@@ -38,9 +39,9 @@ USB ライブラリの [上流の MIT 本文](https://github.com/mik3y/usb-seria
 
 「ポケかな 接続」は利用者自身の Android 端末で動作する非公式のオープンソースクライアントです。**Sign in with ChatGPT（SIWC）の利用に、開発者への支払いや有料版への変更は不要です。** 対象の ChatGPT プラン、利用枠またはクレジットが必要です。モデルや検索はアカウント・ワークスペースの許可にもよります。既存の ChatGPT スレッドやアカウントの文脈にはアクセスしません。
 
-利用者は自分の端末でサインインし、自分が許可したこのアプリの質問に限って対象の Responses API 推論を使います。プランやトークンの共用・販売、他人の依頼の処理、制限回避のためのアカウント切替、他のツール向けの汎用 API 中継には使えません。クライアント ID、ホスト識別子、トークン、署名鍵を他の利用者に配布しません。初回起動前に [プライバシー通知](PRIVACY.md) を確認してください。
+利用者は自分の端末でサインインし、自分が許可したこのアプリの質問に限って対象の Responses API 推論を使います。プランやトークンの共用・販売、他人の依頼の処理、制限回避のためのアカウント切替、他のツール向けの汎用 API 中継には使えません。クライアント ID、ホスト識別子、トークン、署名鍵を他の利用者に配布しません。初回起動時に [プライバシー通知](PRIVACY.md) を確認してください。
 
-自作部分の MIT は、SIWC 自体の再許諾、OpenAI のサービス利用権や商標の使用許可を与えません。rc4 のビルドは公開仕様に沿う Java 実装を使い、依存物に OpenAI の Devkit は含みません。[Devkit ライセンス v1.0](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/main/LICENSE) は対象コード・文書とその改変物を非商用目的に限定し、独立に書いたソフトウェアがインターフェースを利用するだけでは改変物にならないと定めています。無償提供だけで非商用とは判定できません。Devkit 由来のファイルや記述を取り込む場合は、再配布の可否と条件を改めて確認してください。
+自作部分の MIT は、SIWC 自体の再許諾、OpenAI のサービス利用権や商標の使用許可を与えません。rc5 のビルドは公開仕様に沿う Java 実装を使い、依存物に OpenAI の Devkit は含みません。[Devkit ライセンス v1.0](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/main/LICENSE) は対象コード・文書とその改変物を非商用目的に限定し、独立に書いたソフトウェアがインターフェースを利用するだけでは改変物にならないと定めています。無償提供だけで非商用とは判定できません。Devkit 由来のファイルや記述を取り込む場合は、再配布の可否と条件を改めて確認してください。
 
 署名済み APK を提供する場合は同じ版のソースと通知を示し、公開時点のプレビュー条件、利用状況の表示、認証ボタンと商標の扱いを再確認します。有料アプリやリモートホスティングについては公式の概要ページにある関心表明フォームを参照し、提供前に適用条件を確認してください。
 

@@ -19,7 +19,13 @@ final class Shelf extends SQLiteOpenHelper {
     Runnable observer;
     private final Context context;
 
-    Shelf(Context c) { super(c,"shelf.db",null,1); context=c; }
+    static String prefs(int slot){return slot==0?"prefs":"prefs-"+slot;}
+    Shelf(Context c) { this(c,0); }
+    Shelf(Context c,int slot) {
+        super(c,slot==0?"shelf.db":"shelf-"+slot+".db",null,1);
+        context=c;this.slot=slot;
+    }
+    private final int slot;
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE books(id TEXT PRIMARY KEY,title TEXT NOT NULL,data BLOB NOT NULL,updated INTEGER NOT NULL)");
     }
@@ -52,7 +58,7 @@ final class Shelf extends SQLiteOpenHelper {
     Book current() throws IOException {
         List<Entry> items=list();
         if(items.isEmpty())return create("最初の会話");
-        String selected=context.getSharedPreferences("prefs",0).getString("book",null);
+        String selected=context.getSharedPreferences(prefs(slot),0).getString("book",null);
         for (Entry e:items) if (e.id.equals(selected))return open(e.id);
         return open(items.get(0).id);
     }

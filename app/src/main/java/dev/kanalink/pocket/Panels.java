@@ -97,18 +97,20 @@ final class Panels {
         Spinner names=k.spinner("models",Profile.choices(),Profile.position(a.profile.model));
         k.block(content,names,0);
         TextView warning=k.text("",13,DANGER,false);k.block(content,warning,6);
-        label(content,"画面の桁数と行数");
+        LinearLayout custom=k.column();
+        label(custom,"画面の桁数と行数");
         LinearLayout dims=k.row(); EditText cols=k.edit("cols","桁",2),rows=k.edit("rows","行",1);
         for(EditText e: new EditText[]{cols,rows})e.setInputType(InputType.TYPE_CLASS_NUMBER);
         k.cell(dims,cols,1,0);k.cell(dims,k.note("桁  ×"),0,8);
-        k.cell(dims,rows,1,8);k.cell(dims,k.note("行"),0,8);k.block(content,dims,6);
-        label(content,"文字表");
+        k.cell(dims,rows,1,8);k.cell(dims,k.note("行"),0,8);k.block(custom,dims,6);
+        label(custom,"文字表");
         Spinner code=k.spinner("encoding",new String[]{"カナ仮表（A1–DF）","英数・ローマ字","個別の仮名表"},0);
-        k.block(content,code,0);
+        k.block(custom,code,0);
         EditText mapping=k.edit("mapping","A1 A2 … DF に対応する 63 バイト",256);
-        mapping.setMinLines(2);k.block(content,mapping,0);
+        mapping.setMinLines(2);k.block(custom,mapping,0);
         code.setOnItemSelectedListener(listen(()->mapping.setVisibility(code.getSelectedItemPosition()==2?View.VISIBLE:View.GONE)));
-        k.block(content,k.note("桁数は 8～40、行数は 1～8。濁点は 1 桁。個別表は半角の「｡」から「ﾟ」まで順に 16 進で指定します。"),6);
+        k.block(custom,k.note("桁数は 8～40、行数は 1～8。濁点は 1 桁。個別表は半角の「｡」から「ﾟ」まで順に 16 進で指定します。"),6);
+        k.fold(content,"profile-more","桁数・行数・文字表を変更",custom);
         Runnable load=()->{
             Profile p=a.profileFor(Profile.atPosition(names.getSelectedItemPosition()));
             cols.setText(String.valueOf(p.cols)); rows.setText(String.valueOf(p.rows));
@@ -122,7 +124,7 @@ final class Panels {
                 case Profile.E500: note="E5.BAS 用。国内版 40×4・カナ仮表。UUFT CMT の USB 側、SHP 表示と 15 ピン SIO を確認してください。";break;
                 default: throw new IllegalArgumentException("機種を選択してください");
             }
-            warning.setText(note);
+            warning.setText(note+(p.supportsK2()?"":"\n現在は "+p.cols+"×"+p.rows+"・"+p.encoding()+" です。"));
         };
         names.setOnItemSelectedListener(listen(load));load.run();
         AlertDialog d=dialog("機種と表示",content).setNeutralButton("文字表を確認",null).setPositiveButton("適用",null).show();
@@ -145,9 +147,10 @@ final class Panels {
     void usb(){
         if(a.usb.busy()){a.usb.disconnect();return;}
         if(a.needsModel){profile();return;}
+        final DirectClient session=a.relay;
         List<UsbLink.Item> items=a.usb.enumerate();
         LinearLayout content=form();
-        k.block(content,k.note("1　機器を選択し、VID/PID と端子を照合します。許可だけでは通信を開始しません。"),0);
+        k.block(content,k.note("接続先と VID/PID を確認してください。"),0);
         if(items.isEmpty()){
             k.block(content,k.text(a.usb.hasHost()?"USB 機器がありません":"USB ホスト機能を確認できません",16,INK,true),14);
             k.block(content,k.note("対応端末でアダプター単体を認識できるか確認します。ポケコンはまだ接続しません。デモは USB なしで試せます。"),10);
@@ -156,16 +159,19 @@ final class Panels {
         }
         Spinner devices=k.spinner("devices",items.toArray(),0);
         k.block(content,devices,3);
-        TextView detail=k.note("");detail.setTag("descriptor");k.block(content,detail,3);
-        Button permit=k.secondary("permission","2　Android に許可を申請",()->a.usb.request(items.get(devices.getSelectedItemPosition())));
+        LinearLayout advanced=k.column();
+        TextView detail=k.note("");detail.setTag("descriptor");
+        TextView summary=k.text("",14,INK,true);summary.setTag("usb-settings");
+        Button permit=k.secondary("permission","Android に許可を申請",()->a.usb.request(items.get(devices.getSelectedItemPosition())));
         k.block(content,permit,9);
-        label(content,"3　シリアル設定（8N1）");
+        k.block(content,summary,6);
+        label(advanced,"シリアル設定（8N1）");
         Integer[] speeds={300,600,1200,2400,4800,9600};
         boolean e500=a.profile.model==Profile.E500;
         Spinner baud=k.spinner("baud",speeds,e500?2:3);
         Spinner eol=k.spinner("eol",Wire.End.values(),0);
         LinearLayout format=k.row();
-        k.cell(format,baud,1,0);k.cell(format,k.note("bps"),0,3);k.cell(format,eol,1,8);k.block(content,format,1);
+        k.cell(format,baud,1,0);k.cell(format,k.note("bps"),0,3);k.cell(format,eol,1,8);k.block(advanced,format,1);
         boolean pb=a.profile.supportsK2();
         String terminal=a.profile.terminal();
         String[] waits={"応答待ち 0 ms","応答待ち 300 ms","応答待ち 700 ms","応答待ち 1500 ms"};
@@ -174,18 +180,20 @@ final class Panels {
             waits[4]="自動　K2 100 ms / K1 700 ms";
         }
         Spinner delay=k.spinner("delay",waits,e500?1:pb?4:2);
-        int[] delays={0,300,700,1500,Pump.AUTO};k.block(content,delay,0);
-        if(pb&&e500)k.block(content,k.note("E5.BAS　1200 bps・CRLF・300 ms。15 ピン用変換器を確認。FTDI では RTS を固定します。"),2);
-        else if(pb&&a.profile.model==Profile.VX4)k.block(content,k.note("VX4.BAS　2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。"),2);
-        else if(pb)k.block(content,k.note(a.profile.model==Profile.OM53B ?
+        int[] delays={0,300,700,1500,Pump.AUTO};k.block(advanced,delay,0);
+        if(pb&&e500)k.block(advanced,k.note("E5.BAS　1200 bps・CRLF・300 ms。15 ピン用変換器を確認。FTDI では RTS を固定します。"),2);
+        else if(pb&&a.profile.model==Profile.VX4)k.block(advanced,k.note("VX4.BAS　2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。"),2);
+        else if(pb)k.block(advanced,k.note(a.profile.model==Profile.OM53B ?
             "AI2.BAS　RUN は 2400 bps・CRLF・自動。9 でページ番号と USB / RAM を表示します。" :
             "PB2.BAS　RUN は 2400 bps、RUN 6 は 4800、RUN 7 は 9600。まずは 2400・CRLF・自動で試してください。"),2);
-        else if(a.profile.hasTerminal())k.block(content,k.note(terminal+".BAS を使うには "+(e500?40:32)+"×4・カナ仮表に設定してください。"),2);
-        CheckBox flow=new CheckBox(a);flow.setTag("usb-flow");flow.setTextSize(14);k.block(content,flow,0);
-        k.block(content,k.text("CMT 専用機器では対話できません。接続機器はこの会話で USB から送った質問とその回答を読めます。通信中は画面が点灯します。",13,DANGER,false),5);
+        else if(a.profile.hasTerminal())k.block(advanced,k.note(terminal+".BAS を使うには "+(e500?40:32)+"×4・カナ仮表に設定してください。"),2);
+        CheckBox flow=new CheckBox(a);flow.setTag("usb-flow");flow.setTextSize(14);k.block(advanced,flow,0);
+        k.block(advanced,detail,5);
+        k.fold(content,"usb-more","通信設定・機器情報",advanced);
+        k.block(content,k.text("接続先からこの会話の USB 質問・回答を読めます。本人だけで使い、席を離れる前に切断してください。",13,DANGER,false),5);
         if(pb&&a.book.size()>0)k.block(content,k.note("保存した対話は RUN → 3 で読み返せます。以前のページも入れ替わります。"),3);
         CheckBox demonstration=new CheckBox(a);
-        demonstration.setText(pb?"テスト用の長文デモ（"+terminal+" は TEST で長文、ほかはエコー。K1 は常に長文）":"テスト用に長いデモ応答を返す");
+        demonstration.setText(pb?"長文デモ（"+terminal+" で TEST と入力）":"テスト用に長いデモ応答を返す");
         demonstration.setTag("usb-demo");demonstration.setTextSize(14);
         if(a.relay==null&&!a.manual)k.block(content,demonstration,3);
         if(a.manual)k.block(content,k.note("ポケコンの質問はスマホで手動回答します。アプリを離れた場合は、回答保存後に同じ会話へ再接続してください。"),4);
@@ -194,12 +202,18 @@ final class Panels {
         k.block(content,verified,6);
         CheckBox billing=new CheckBox(a);billing.setTextSize(14);
         billing.setTag("usb-plan");
-        if(a.relay!=null)billing.setText(terminal+" からの送信を許可する。"+a.relay.disclosure()+" 上限 "+a.relay.remaining()+" 回。");
-        if(a.relay!=null)k.block(content,billing,4);
+        if(session!=null){
+            billing.setText("今回の接続で自分だけが質問する（あと "+session.remaining()+" 回）");
+            billing.setFilterTouchesWhenObscured(true);
+            k.block(content,billing,4);
+            TextView scope=k.note(session.disclosure()+" 開始時に Android で本人確認します。");
+            scope.setTag("usb-scope");k.block(content,scope,2);
+        }
         AlertDialog d=dialog("USB ・ "+a.profile.name(),content)
                 .setNeutralButton("再検索",(x,w)->usb()).setPositiveButton(a.manual?"手動で開始":a.relay==null?"エコー開始":"AI で開始",null).show();
         usbDialog=d;
         Button start=d.getButton(DialogInterface.BUTTON_POSITIVE);
+        start.setFilterTouchesWhenObscured(true);
         demonstration.setOnCheckedChangeListener((v,on)->start.setText(on?(pb?"テスト開始":"デモ開始"):"エコー開始"));
         Runnable refresh=()->{
             UsbLink.Item item=items.get(devices.getSelectedItemPosition());
@@ -211,21 +225,26 @@ final class Panels {
             flow.setText(fixed?"RTS/CTS オフ（PC-E500・FTDI 専用）":"RTS/CTS（対応品のみ）");
             detail.setText(item.details()+"\n"+(!serial?"ドライバー未対応。観察のみ":allowed?"Android 許可済み":"Android 未許可"));
             if(fixed)detail.append("\n接続時に RTS をオンに固定・DTR オフ。対応する 15 ピン変換器専用です。");
+            permit.setVisibility(allowed?View.GONE:View.VISIBLE);
             permit.setEnabled(serial&&!allowed);
-            start.setEnabled(allowed&&serial&&verified.isChecked()&&(a.relay==null||billing.isChecked()));
+            String pause=delay.getSelectedItemPosition()==4?"自動":delays[delay.getSelectedItemPosition()]+" ms";
+            summary.setText((serial?allowed?"許可済み":"許可が必要":"ドライバー未対応")+" ・ "+baud.getSelectedItem()+" bps / 8N1 / "+eol.getSelectedItem()+"\n応答待ち "+pause+" ・ "+(fixed?"RTS 固定 ON / DTR OFF":flow.isChecked()?"RTS/CTS オン":"RTS/CTS オフ"));
+            start.setEnabled(allowed&&serial&&verified.isChecked()&&a.relay==session&&(session==null||billing.isChecked()));
         };
         repaint=refresh;
+        baud.setOnItemSelectedListener(listen(refresh));eol.setOnItemSelectedListener(listen(refresh));
+        delay.setOnItemSelectedListener(listen(refresh));flow.setOnCheckedChangeListener((v,b)->refresh.run());
         devices.setOnItemSelectedListener(listen(()->{verified.setChecked(false);billing.setChecked(false);refresh.run();}));
         verified.setOnCheckedChangeListener((x,b)->refresh.run());billing.setOnCheckedChangeListener((x,b)->refresh.run());
         refresh.run();
         d.setOnDismissListener(x->{if(d==usbDialog){usbDialog=null;repaint=null;}});
         start.setOnClickListener(v->{
-            if(!verified.isChecked()||(a.relay!=null&&!billing.isChecked()))return;
+            if(!verified.isChecked()||a.relay!=session||(session!=null&&!billing.isChecked()))return;
             UsbLink.Item item=items.get(devices.getSelectedItemPosition());
             if(!a.usb.permitted(item)){refresh.run();return;}
             d.dismiss();
             a.connect(item,(Integer)baud.getSelectedItem(),flow.isChecked(),(Wire.End)eol.getSelectedItem(),
-                    delays[delay.getSelectedItemPosition()],demonstration.isChecked());
+                    delays[delay.getSelectedItemPosition()],demonstration.isChecked(),session);
         });
     }
     void permitted(boolean ok) {
@@ -276,8 +295,9 @@ final class Panels {
         } catch(IllegalArgumentException invalid) { a.notice(invalid.getMessage()); }
     }
     void help(){
-        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.3-rc4")
-                .setMessage("AI 接続 → Continue with ChatGPT → モデルと送信上限（最大 100 回）を確認して有効化。新規の質問が 15 分なければ受付を終了します。プラン利用枠やクレジットを使います。履歴・Web 検索は初期状態でオフです。検索の出典はスマホで番号をタップ。WAIT が出たら 5。アプリを離れると自動対話と USB を停止します。\n\n① 会話を選び、機種名を押して桁数・行数と文字表を設定します。\n\n② AI・手動対話では Q: が質問、A: が回答です。ポケコンで 3 は最新、4・6 で前後の対話、2・8 でページ移動。スマホでは［全文を見る］で保存した文章を読めます。AI の回答のうち、表示できない文字は ? で示します。\n\n③ FA-7 で PB-1000 は PB2.BAS、AI-1000＋OM-53B は AI2.BAS。どちらも 32×4・カナ仮表、2400 bps・CRLF・自動で 4 行を一括受信します。\n\n④ PC-E500 は E5.BASと専用 15 ピン SIO 変換器。40×4・カナ仮表、1200 bps・CRLF・300 ms から試します。\n\n⑤ VX-4 は側面 30 ピンの通信ボードと VX4.BAS。32×4・カナ仮表、2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。\n\n共通キー　1 質問、3 最新、2 次頁、8 前頁、4 と 6 で履歴、5 再表示、7 再受信、9 ページ情報、0 終了。文字化けしたら 7。更新後は同じ会話で再接続し、RUN → 3 で旧ページを入れ替えてください。\n\n会話はアプリ内に保存され、ChatGPT の履歴とは同期しません。")
+        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.3-rc5")
+                .setMessage("初回は Continue with ChatGPT。接続後は［AI 接続］でモデルと送信上限（最大 100 回）を確認して有効化。USB から AI に送るときは接続ごとに Android で本人確認します。新規の質問が 15 分なければ受付を終了します。プラン利用枠やクレジットを使います。履歴・Web 検索は初期状態でオフです。検索の出典はスマホで番号をタップ。WAIT が出たら 5。アプリを離れると自動対話と USB を停止します。\n\n① 会話を選び、機種名を押して桁数・行数と文字表を設定します。\n\n② AI・手動対話では Q: が質問、A: が回答です。ポケコンで 3 は最新、4・6 で前後の対話、2・8 でページ移動。スマホでは［全文を見る］で保存した文章を読めます。AI の回答のうち、表示できない文字は ? で示します。\n\n③ FA-7 で PB-1000 は PB2.BAS、AI-1000＋OM-53B は AI2.BAS。どちらも 32×4・カナ仮表、2400 bps・CRLF・自動で 4 行を一括受信します。\n\n④ PC-E500 は E5.BASと専用 15 ピン SIO 変換器。40×4・カナ仮表、1200 bps・CRLF・300 ms から試します。\n\n⑤ VX-4 は側面 30 ピンの通信ボードと VX4.BAS。32×4・カナ仮表、2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。\n\n共通キー　1 質問、3 最新、2 次頁、8 前頁、4 と 6 で履歴、5 再表示、7 再受信、9 ページ情報、0 終了。文字化けしたら 7。更新後は同じ会話で再接続し、RUN → 3 で旧ページを入れ替えてください。\n\n会話はアプリ内に保存され、ChatGPT の履歴とは同期しません。")
+                .setNeutralButton("データの扱い",(d,w)->PrivacyNotice.show(a))
                 .setNegativeButton("閉じる",null).setPositiveButton("ライセンス",(d,w)->{
                     String[] labels={"ポケかな (MIT)","USB ライブラリの表示","usb-serial-for-android (MIT)","HexDump (Apache-2.0)"};
                     String[] assets={"pokekana-MIT.txt","usb-serial-NOTICE.txt","usb-serial-MIT.txt","Apache-2.0.txt"};

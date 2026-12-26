@@ -138,7 +138,17 @@ public final class PlanTest {
         reject(()->account.authorize(net,a,a.accept(CALLBACK+"?state="+a.state+"&error=access_denied")));
         check(net.exchanges==0&&memory.data==null);
         net.issued=issued(a).put("scope","openid profile email");
-        reject(()->account.authorize(net,a,a.accept(target(a))));
+        Memory locked=new Memory();PlanAccount limited=new PlanAccount(locked);limited.load();
+        limited.authorize(net,a,a.accept(target(a)));
+        check(limited.logged()&&!limited.view().allowed&&!locked.data.contains("fake-access"));
+        reject(()->limited.bearer(net));check(net.exchanges==1);
+        String hint=limited.hintAt(0);
+        Attempt retry=new Attempt(HOST,limited.client(),1460,hint,true);
+        check(retry.url().contains("prompt=consent")&&!retry.url().contains("agent_name_hint")
+                &&retry.url().contains("id_token_hint="+hint)&&!retry.url().contains("fake-access")
+                &&!retry.url().contains("fake-refresh")&&!retry.url().contains("force_reconsent"));
+        check(!new Attempt(HOST,limited.client(),1460,hint,false).url().contains("prompt="));
+        reject(()->new Attempt(HOST,"",1460,hint,true));
         check(!account.logged());
         net.issued=issued(a);memory.fail=true;
         reject(()->account.authorize(net,a,a.accept(target(a))));
@@ -146,6 +156,9 @@ public final class PlanTest {
         account.authorize(net,a,a.accept(target(a)));
         check(account.logged()&&account.client().equals(CLIENT)&&account.name().equals("t…@example.invalid"));
         check(account.bearer(net).equals("fake-access")&&net.exchanges==3);
+        net.issued=issued(retry);
+        limited.authorize(net,retry,retry.accept(target(retry)));check(limited.view().allowed);
+        registrations(account,memory);
         Attempt b=new Attempt(HOST,CLIENT,1555);
         net.issued=issued(b).put("id_token",sign(claims(b).put("sub","different-account")));
         String before=memory.data;
@@ -175,6 +188,72 @@ public final class PlanTest {
         Memory broken=new Memory();broken.data="{\"refresh\":\"invalid\"}";
         PlanAccount invalid=new PlanAccount(broken);reject(invalid::load);reject(invalid::load);
         System.out.println("PASS account binding, persistence, expiry, refresh rotation, sign-out");
+    }
+    static void registrations(PlanAccount original,Memory multi)throws Exception{
+        Memory data=new Memory();
+        data.data=object(multi.data).getJSONArray("records").getJSONObject(0).toString(); // Legacy file
+        String existing=data.data;
+        PlanAccount local=new PlanAccount(data);local.load();
+        check(local.client().equals(original.client())&&local.view().slot==0&&local.view().allowed&&data.data.equals(existing));
+        long old=local.view().generation;
+        String second="oaiapp_another";
+        MockNet net=new MockNet();
+        Attempt add=new Attempt(HOST,local.clientAt(1),1463,local.hintAt(1),false);
+        check(add.authorized.isEmpty()&&!add.url().contains("id_token_hint"));
+        reject(()->local.authorize(net,add,add.accept(target(add)),1));
+        check(net.exchanges==0&&data.data.equals(existing));
+        Grant grant=add.accept(target(add).replace(CLIENT,second));
+        net.issued=issued(add); // Wrong audience
+        reject(()->local.authorize(net,add,grant,1));
+        check(local.view().slot==0&&data.data.equals(existing));
+        net.issued=issued(add).put("id_token",sign(claims(add).put("aud",second)))
+            .put("access_token","other-access").put("refresh_token","other-refresh");
+        data.fail=true;reject(()->local.authorize(net,add,grant,1));data.fail=false;
+        check(local.view().slot==0&&data.data.equals(existing));
+        local.authorize(net,add,grant,1);
+        check(local.client().equals(second)&&local.view().labels.size()==2&&local.view().slot==1);
+        check(!local.view().labels.get(0).equals(local.view().labels.get(1))&&local.name().equals(original.name()));
+        reject(()->local.bearer(net,old));
+        check(local.bearer(net).equals("other-access"));
+        PlanAccount again=new PlanAccount(data);again.load();
+        check(again.view().slot==1&&again.bearer(net).equals("other-access"));
+        Attempt back=new Attempt(HOST,again.clientAt(0),1464,again.hintAt(0),false);
+        check(back.url().contains("client_id="+CLIENT)&&!back.url().contains("agent_name_hint")
+                &&!back.url().contains("prompt=")&&!back.url().contains(again.hintAt(1)));
+        net.issued=issued(back).put("id_token",sign(claims(back).put("sub","wrong")));
+        reject(()->again.authorize(net,back,back.accept(target(back)),0));
+        check(again.view().slot==1&&again.bearer(net).equals("other-access"));
+        net.issued=issued(back);
+        again.authorize(net,back,back.accept(target(back)),0);
+        check(again.view().slot==0&&again.bearer(net).equals("fake-access"));
+        check(again.logout(net,1)&&!data.data.contains("other-access")&&!data.data.contains("other-refresh")
+                &&again.hintAt(1).isEmpty()&&again.clientAt(1).equals(second)&&again.view().allowed);
+        reject(()->again.clientAt(3));reject(()->again.clientAt(-1));
+        for(String scopes:new String[]{"","openid profile","resource.invoke","chatgpt.tokens.use.direct",null}){
+            Memory empty=new Memory();PlanAccount noPlan=new PlanAccount(empty);noPlan.load();
+            Attempt a=new Attempt(HOST,"",1465);
+            net.issued=new JSONObject().put("id_token",sign(claims(a))).put("scope",scopes);
+            noPlan.authorize(net,a,a.accept(target(a)));
+            check(noPlan.logged()&&!noPlan.view().allowed);
+            int calls=net.exchanges;reject(()->noPlan.bearer(net));check(net.exchanges==calls);
+            check(noPlan.logout(net)&&!noPlan.logged()&&noPlan.hintAt(0).isEmpty());
+        }
+        for(String code:new String[]{"invalid_grant","invalid_refresh_token","token_expired","refresh_token_expired",
+                "refresh_token_invalidated","refresh_token_reused","subscription_sharing_usage_unavailable","invalid_client"}){
+            Memory test=new Memory();test.data=object(existing).put("until",1).toString();
+            PlanAccount expiry=new PlanAccount(test);expiry.load();
+            net.fail=error(code.endsWith("unavailable")?503:400,new JSONObject().put("error",code),true);
+            reject(()->expiry.bearer(net));
+            boolean retained=code.endsWith("unavailable")||code.equals("invalid_client");
+            check(expiry.logged()==retained&&expiry.view().expired!=retained&&expiry.client().equals(CLIENT));
+            check(test.data.contains("fake-refresh")==retained&&test.data.contains("id_token")==retained);
+        }
+        check(generationError(429,object("{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}")).action==Action.USAGE);
+        check(generationError(429,object("{\"error\":{\"code\":\"rate_limit_exceeded\"}}")).action==Action.NONE);
+        check(generationError(403,object("{\"code\":\"subscription_sharing_user_not_eligible\"}")).action==Action.RESTRICTED);
+        check(generationError(403,object("{\"code\":\"chatpass_v2_scope_not_authorized\"}")).action==Action.CONSENT);
+        check(generationError(401,new JSONObject()).action==Action.LOGIN);
+        System.out.println("PASS legacy migration, account isolation, sign-in without grant, re-consent, paused usage and terminal errors");
     }
 static String modelsJson="{\"models\":[{\"visibility\":\"hide\"},{\"visibility\":\"list\",\"slug\":\"example-B\",\"display_name\":\"Model B\"},"+
         "{\"visibility\":\"list\",\"slug\":\"example-A\",\"display_name\":\"Model A\"},{\"visibility\":\"list\",\"slug\":\"example-B\",\"display_name\":\"B\"}]}";
@@ -210,6 +289,8 @@ static String modelsJson="{\"models\":[{\"visibility\":\"hide\"},{\"visibility\"
         final String body,mime;
         final int status;
         boolean closed;
+        String trace;
+        Runnable onOutput=()->{};
         final ByteArrayOutputStream sent=new ByteArrayOutputStream();
         Local(URL url,int status,String mime,String body){super(url);this.body=body;this.mime=mime;this.status=status;}
         public void connect(){}
@@ -218,12 +299,60 @@ static String modelsJson="{\"models\":[{\"visibility\":\"hide\"},{\"visibility\"
         public String getCipherSuite(){return "";}
         public java.security.cert.Certificate[] getLocalCertificates(){return null;}
         public java.security.cert.Certificate[] getServerCertificates(){return null;}
-        public OutputStream getOutputStream(){return sent;}
+        public OutputStream getOutputStream(){onOutput.run();return sent;}
         public int getResponseCode(){return status;}
         public String getContentType(){return mime==null?"application/octet-stream":mime;}
-        @Override public String getHeaderField(String key){return "Content-Type".equalsIgnoreCase(key)?mime:null;}
+        @Override public String getHeaderField(String key){
+            if("x-request-id".equalsIgnoreCase(key))return trace;
+            return "Content-Type".equalsIgnoreCase(key)?mime:null;
+        }
         public InputStream getInputStream(){return bytes(body);}
         public InputStream getErrorStream(){return bytes(body);}
+    }
+    static void admission()throws Exception{
+        AtomicInteger opened=new AtomicInteger();
+        AtomicBoolean permitted=new AtomicBoolean(false);
+        Local h=new Local(new URL(RESPONSES),200,"text/event-stream",complete("テスト"));
+        PlanNet guard=new PlanNet(u->{opened.incrementAndGet();return h;});
+        guard.permitWhile(permitted::get);
+        reject(()->guard.respond("test",new JSONObject()));
+        check(opened.get()==0);
+        permitted.set(true);h.onOutput=()->permitted.set(false);
+        reject(()->guard.respond("test",new JSONObject()));
+        check(opened.get()==1&&h.closed&&h.sent.size()==0);
+        String limit="subscription_sharing_usage_limit_exceeded";
+        for(String shape:new String[]{"detail","empty","empty.object","unrecognized","error.object","code"}){
+            String body=shape.equals("detail")?"{\"detail\":\""+limit+"\"}":
+                    shape.equals("empty")?"":shape.equals("empty.object")?"{}":
+                    shape.equals("unrecognized")?"PRIVATE":
+                    shape.equals("code")?"{\"code\":\"subscription_sharing_invalid_user\"}":
+                    "{\"error\":{\"code\":\"subscription_sharing_unsupported_capability\",\"param\":\"tools[0].type\",\"message\":\"PRIVATE\"}}";
+            int status=shape.equals("error.object")?400:shape.equals("code")?401:403;
+            Local response=new Local(new URL(RESPONSES),status,"application/json",body);
+            response.trace=status==403?"req_synthetic":"PRIVATE ID!";
+            PlanNet job=new PlanNet(u->response);
+            try{job.respond("test",new JSONObject());throw new AssertionError();}
+            catch(Fault f){
+                PlanNet.Diagnostic d=job.diagnostic(f);
+                check(shape.equals(d.shape)&&status==d.status);
+                check(d.requestId.equals(status==403?"req_synthetic":""));
+                check(!job.where().contains("synthetic")&&!message(f).contains("PRIVATE")&&!message(f).contains("req_"));
+                if(status==403)check(d.code.isEmpty()&&f.action==Action.RESTRICTED);
+                else if(status==401)check(f.action==Action.CHECK_ACCOUNT&&!f.invalidRefresh);
+                else check(d.param.equals("tools")&&message(f).contains("Web 検索"));
+            }
+        }
+        check(generationError(403,object("{\"error\":{\"param\":\"private-name\",\"message\":\"PRIVATE\"}}")).param.isEmpty());
+        check(generationError(429,object("{\"error\":{\"code\":null,\"type\":\"rate_limit_exceeded\"}}")).action==Action.NONE);
+        // An error in a 200 stream is not an HTTP 429. Preserve both pieces of evidence.
+        String err=data(new JSONObject().put("type","error").put("code",limit).put("message","PRIVATE"));
+        PlanNet net=new PlanNet(u->new Local(u,200,"text/event-stream",err));
+        try{net.respond("test",new JSONObject());throw new AssertionError();}
+        catch(Fault f){
+            check(net.diagnostic(f).status==200&&net.diagnostic(f).code.equals(limit));
+            check(f.action==Action.USAGE&&!message(f).contains("PRIVATE"));
+        }
+        System.out.println("PASS body guard, safe admission metadata, 403 / 401 / limit in SSE");
     }
     static void requests()throws Exception{
         List<Local> log=new ArrayList<>();
@@ -421,7 +550,7 @@ static String modelsJson="{\"models\":[{\"visibility\":\"hide\"},{\"visibility\"
         System.out.println("PASS phone and USB: 14 cases each, isolated context, no retry, safe diagnostics");
     }
     public static void main(String[] args)throws Exception{
-        attempt();signatures();account();streams();requests();missingHeaders();context();lifecycle();diagnostics();
+        attempt();signatures();account();streams();requests();admission();missingHeaders();context();lifecycle();diagnostics();
         System.out.println("PASS "+count+" direct checks, synthetic data, no network");
     }
 }
