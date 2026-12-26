@@ -1,6 +1,6 @@
 package dev.kanalink.pocket;
 
-import dev.kanalink.pocket.core.Book;
+import dev.kanalink.pocket.core.*;
 import java.io.*;
 import java.net.*;
 import java.security.*;
@@ -192,11 +192,11 @@ static String modelsJson="{\"models\":[{\"visibility\":\"hide\"},{\"visibility\"
         check(PlanStream.read(bytes(raw.replace("\r\n","\r"))).equals("ガパ。"));
         check(PlanStream.read(bytes(delta("フルイ")+complete("**アオイ**　ひかり。"))).equals("アオイ ヒカリ。"));
         check(PlanStream.read(bytes(complete("ガパ。")+"data: [DONE]\n\n")).equals("ガパ。"));
-        for(String bad:new String[]{"",delta("ダメ"),delta("ガパ")+"data: [DONE]\n\n",complete("漢字ダメ"),
-                    complete("ガ\u202eパ"),complete("ガ\u0000パ"),complete("a"),complete("🙂"),complete(""),
+        for(String bad:new String[]{"",delta("ダメ"),delta("ガパ")+"data: [DONE]\n\n",complete("カ\u0007ナ"),
+                    complete("ガ\u202eパ"),complete("ガ\u0000パ"),complete("   "),complete("🙂"),complete(""),
                     complete(null),complete("カ").replace("status\":\"completed","status\":\"incomplete"),
                     complete("カ").replace("assistant","user"),complete("カ").replace("output_text","refusal"),
-                    complete("カ").replace("message","function_call"),delta(repeat("ア",Book.ANSWER_LIMIT+1))+complete(null),
+                    complete("カ").replace("message","function_call"),delta(repeat("ア",PocketText.MAX_INPUT+1))+complete(null),
                     repeat("a",PlanStream.MAX_LINE+1)+"\n"+complete("ガ"),repeat(":\n",PlanStream.MAX_BYTES/2)+complete("ガ"),
                     repeat("data: {\"type\":\"ping\"}\n\n",PlanStream.MAX_EVENTS)+complete("ガ")})
             reject(()->PlanStream.read(bytes(bad)));
@@ -391,7 +391,7 @@ static String modelsJson="{\"models\":[{\"visibility\":\"hide\"},{\"visibility\"
         for(boolean usb:new boolean[]{true,false}){
             generationCase(usb,200,complete("ガパ"),"",true);
             generationCase(usb,200,delta("トチュウ"),"回答の完了",false);
-            generationCase(usb,200,complete("漢字"),"カナ表示",false);
+            generationCase(usb,200,complete("🙂"),"表示可能な本文",false);
             generationCase(usb,200,data(new JSONObject().put("type","response.incomplete")),"未完了",false);
             generationCase(usb,200,data(new JSONObject().put("type","response.failed")),"回答失敗",false);
             generationCase(usb,200,data(new JSONObject().put("type","response.cancelled")),"中止",false);

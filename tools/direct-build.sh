@@ -2,6 +2,10 @@
 # Build offline with an installed SDK. Never reuse a project owner's private signing key.
 set -euo pipefail
 umask 077
+if [[ $# -gt 1 || ($# -eq 1 && "$*" != --unsigned) ]]; then
+    echo 'Usage: ./tools/direct-build.sh [--unsigned]' >&2
+    exit 2
+fi
 cd "$(dirname "$0")/.."
 if [[ -z "${JAVA_HOME:-}" && -x /usr/libexec/java_home ]]; then
     JAVA_HOME="$(/usr/libexec/java_home -v 17 || /usr/libexec/java_home)"
@@ -16,7 +20,6 @@ bt="$sdk/build-tools/35.0.0"
 platform="$sdk/platforms/android-35/android.jar"
 cache="$PWD/build/deps"
 out="$PWD/build/direct"
-vault="$HOME/.local/share/pokekana/signing"
 for tool in java javac jar keytool python3 shasum unzip; do
     command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
@@ -42,6 +45,18 @@ jar cf "$work/app.jar" -C "$work/classes" .
 python3 -B tools/direct-pack.py "$work"
 "$bt/zipalign" -p -f 4 "$work/packed.apk" "$work/aligned.apk"
 
+if [[ "$*" == --unsigned ]]; then
+    apk="$out/pokekana-0.4.3-rc4-aligned-unsigned.apk"
+    "$bt/zipalign" -c -p 4 "$work/aligned.apk"
+    "$bt/aapt2" dump badging "$work/aligned.apk" > "$work/badging.txt"
+    grep -F "package: name='dev.kanalink.pocket.direct' versionCode='12' versionName='0.4.3-rc4'" "$work/badging.txt"
+    cp "$work/aligned.apk" "$work/for-signing.apk"
+    mv -f "$work/for-signing.apk" "$apk"
+    shasum -a 256 "$apk"
+    exit 0
+fi
+
+vault="$HOME/.local/share/pokekana/signing"
 # Per-user signing material. Never overwrite an old key or create one in the checkout.
 python3 -B - "$vault" <<'PY'
 import os, pathlib, sys
@@ -67,14 +82,14 @@ PY
         -storetype PKCS12 -keystore "$vault/app.p12" -storepass:file "$vault/app.pass"
 fi
 [[ -f "$vault/app.pass" && -f "$vault/app.p12" ]] || { echo 'Missing key or password file. Restore your own backup.' >&2; exit 1; }
-apk="$out/pokekana-0.4.3-rc3.apk"
+apk="$out/pokekana-0.4.3-rc4.apk"
 "$bt/apksigner" sign --ks "$vault/app.p12" --ks-key-alias direct --ks-pass "file:$vault/app.pass" \
     --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$work/signed.apk" "$work/aligned.apk"
 "$bt/apksigner" verify --verbose --print-certs "$work/signed.apk" > "$out/verified.txt"
 "$bt/aapt2" dump badging "$work/signed.apk" > "$out/badging.txt"
 grep -E "Verified using v[23] scheme" "$out/verified.txt"
 grep -E '^package:|^uses-permission:|^launchable-activity:' "$out/badging.txt"
-grep -Fq "package: name='dev.kanalink.pocket.direct' versionCode='11' versionName='0.4.3-rc3'" "$out/badging.txt"
+grep -Fq "package: name='dev.kanalink.pocket.direct' versionCode='12' versionName='0.4.3-rc4'" "$out/badging.txt"
 grep -q "^launchable-activity: name='dev.kanalink.pocket.MainActivity'" "$out/badging.txt"
 test "$(grep -c '^uses-permission:' "$out/badging.txt")" -eq 1
 grep -q 'uses-permission: name=.android.permission.INTERNET' "$out/badging.txt"

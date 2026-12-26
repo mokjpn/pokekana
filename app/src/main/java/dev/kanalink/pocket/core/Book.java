@@ -68,7 +68,10 @@ public final class Book {
     public static final class Work {
         public final String id, question;
         public final List<Turn> history;
-        Work(String sessionId, Turn request, List<Turn> turns,int historyLimit) {
+        // Immutable display settings captured at submission. Never stored in a conversation.
+        public final Profile display;
+        Work(String sessionId, Turn request, List<Turn> turns,int historyLimit,Profile display) {
+            this.display=display;
             id=sessionId+request.ticket;
             question=request.question;
             ArrayList<Turn> h=new ArrayList<>();
@@ -221,7 +224,12 @@ public final class Book {
         return null;
     }
 
-    public synchronized Turn submit(String ticket, String question, boolean usb, Mode mode, Relay relay) throws Problem {
+    public Turn submit(String ticket, String question, boolean usb, Mode mode, Relay relay) throws Problem {
+        return submit(ticket,question,usb,mode,relay,Profile.preset(Profile.PB1000));
+    }
+
+    public synchronized Turn submit(String ticket, String question, boolean usb, Mode mode, Relay relay, Profile display) throws Problem {
+        if (display==null) throw new IllegalArgumentException("表示設定");
         Turn existing=find(ticket);
         if(existing!=null) {
             if(existing.usb!=usb || !existing.question.equals(question)) throw new Problem("03","異なる本文での再送");
@@ -250,7 +258,7 @@ public final class Book {
         catch(IOException e) { throw new Problem("07","保存できません。送信を中止しました"); }
         observer.changed();
         if(remote) {
-            try { relay.start(new Work(id,t,updated,relay.historyLimit()),new Completion(){
+            try { relay.start(new Work(id,t,updated,relay.historyLimit(),display),new Completion(){
                 @Override public void finish(String answer){complete(t,answer,Collections.emptyList());}
                 @Override public void finish(String answer,List<Source> sources){complete(t,answer,sources);}
             }); }
@@ -260,22 +268,8 @@ public final class Book {
     }
 
     public static String checkedAnswer(String raw) {
-        String answer="";
-        if (raw!=null && raw.length()<=ANSWER_LIMIT && !raw.trim().isEmpty()) {
-            try {
-                String normalized=Kana.full(raw);
-                Kana.Pages test=Kana.layout(new Profile(8,8,1,false,""),normalized);
-                int kana=0, latin=0;
-                for(int j=0;j<normalized.length();j++){
-                    char c=normalized.charAt(j);
-                    if(c>='ァ'&&c<='ヶ')kana++;
-                    if(c>='A'&&c<='Z')latin++;
-                }
-                if(normalized.length()<=ANSWER_LIMIT&&test.replacements==0&&kana>0&&
-                        latin<=Math.max(12,kana)&&normalized.matches("[ァ-ヶー。、・「」\\n\\x20-\\x5F]+"))answer=normalized;
-            } catch(IllegalArgumentException invalid) { /* fail closed */ }
-        }
-        return answer;
+        try { return PocketText.keep(raw); }
+        catch(IllegalArgumentException invalid) { return ""; }
     }
 
     /** Bound the first USB read below PB2's own timeout. Object.wait releases the lock. */

@@ -47,6 +47,11 @@ assert "".join(row.rstrip() for row in pages[-3])=="ｱ"*(WIDTH+3)+"ｶﾞﾊﾟ
 slow=run("SLOW",["5"],"HQS")
 assert slow[-2][0].startswith("WAIT")
 pair(slow[-1],first,short)
+mixed=run("SLOW_MIX",["5","7","4","6","3"],"HQSGBFL")
+assert mixed[2][0].startswith("WAIT")
+assert mixed[3:]==[mixed[3]]*5
+pair(mixed[-1],first,"ﾄｳｷｮｳﾊ -5ﾄﾞ(ｾｯｼ)｡?")
+assert mixed[-1][2].rstrip()=="ABC"+("､" if WIDTH==40 else ",")+"ｶﾞﾊﾟ"
 q="ｶﾞﾊﾟ"*24
 long=run("MAX_QA",["2","6","4","8","3"],"HQGFBL",q)
 assert long[2]==long[-1]==long[-2] and long[3]==long[4]==long[5]

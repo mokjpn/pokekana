@@ -212,13 +212,13 @@ public class CoreTest {
         relay.last.finish("がぱ");relay.last.finish("フタツメ");eq(b.at(0).answer,"ガパ");
         eq(p.exchange(q).op,'A');eq(relay.requests.size(),1);
         b.submit(b.ticket(false),"デモ",false,Mode.DEMO,null);
-        p.demoQuestion();eq(relay.requests.get(1).history.size(),1);relay.last.finish("漢字");
+        p.demoQuestion();eq(relay.requests.get(1).history.size(),1);relay.last.finish("カナ\u0000");
         eq(b.at(2).state,State.FAILED);
         eq(b.at(2).display(),"AI ノ コタエ ミカクニン\nジドウ サイソウ ナシ");
         eq(b.at(2).answer,"");
         eq(p.exchange(new Frame('L',ZERO)).ticket,q.ticket);
         eq(p.exchange(new Frame('S',b.at(2).ticket)).body,"10");
-        for(String invalid:new String[]{null,"","ABC","ガ\u0007",repeat("カ",2049),"カ"+repeat("A",13),"カ{B}"}) {
+        for(String invalid:new String[]{null,"","   ","ガ\u0007",repeat("カ",PocketText.MAX_INPUT+1),"カ\u202eナ","カ\uD834","カ\uDD1E","[1]","🙂"}) {
             p.demoQuestion();relay.last.finish(invalid);eq(b.at(b.size()-1).state,State.FAILED);
         }
         for(int i=0;i<6;i++) {p.demoQuestion();relay.last.finish("ヘンジ");}

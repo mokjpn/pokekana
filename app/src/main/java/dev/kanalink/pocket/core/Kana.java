@@ -69,7 +69,17 @@ public final class Kana {
     /** Format only the display. The saved turn, USB question and AI transcript stay unlabelled. */
     public static Pages turn(Profile profile,Book.Turn t) {
         // Use the stored mode even when viewing old AI replies in an offline session.
-        if (t.state==Book.State.DONE && (t.mode==Book.Mode.RELAY || t.mode==Book.Mode.MANUAL))
+        if (t.state==Book.State.DONE && t.mode==Book.Mode.RELAY) {
+            String view=PocketText.view(t.answer);
+            try {
+                Pages pages=dialogue(profile,t.question,view);
+                return view.equals(t.answer)?pages:new Pages(pages,view.equals(PocketText.PHONE));
+            } catch(IllegalArgumentException tooLarge) {
+                // A very small custom screen can exceed 999 pages. Keep the full text on the phone.
+                return new Pages(dialogue(profile,t.question,PocketText.PHONE),true);
+            }
+        }
+        if (t.state==Book.State.DONE && t.mode==Book.Mode.MANUAL)
             return dialogue(profile,t.question,t.answer);
         return layout(profile,t.display());
     }
@@ -156,10 +166,14 @@ public final class Kana {
         private final Profile profile;
         private final List<byte[]> lines;
         public final int count, replacements;
-        public final boolean questionOmitted;
+        public final boolean questionOmitted, adapted, onPhone;
+        private Pages(Pages base,boolean onPhone) {
+            profile=base.profile;lines=base.lines;count=base.count;replacements=base.replacements;
+            questionOmitted=base.questionOmitted;adapted=true;this.onPhone=onPhone;
+        }
         int width(){return profile.cols;}
         private Pages(Profile profile,List<byte[]> lines,int replacements,boolean questionOmitted) {
-            this.questionOmitted=questionOmitted;
+            this.questionOmitted=questionOmitted;adapted=false;onPhone=false;
             this.profile = profile;
             this.lines = lines;
             count = (lines.size()+profile.rows-1)/profile.rows;

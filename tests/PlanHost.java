@@ -59,6 +59,10 @@ public final class PlanHost {
     }
     public static void main(String[]args)throws Exception{
         String mode=args[0];
+        // Prepare the local HTTPS stub before timing the K2 request. Loading a JVM's
+        // trust store for the first time is unrelated to the E5 400 ms polling window.
+        new Local(new java.net.URL(Plan.RESPONSES),200,null,"");
+        PlanStream.read(bytes(complete("テスト")));
         if(mode.equals("REOPEN_ON") || mode.equals("REOPEN_OFF")){
             int model=Boolean.getBoolean("terminal.vx4")?Profile.VX4:
                 Boolean.getBoolean("terminal.e5")?Profile.E500:Boolean.getBoolean("terminal.ai2")?Profile.OM53B:Profile.PB1000;
@@ -74,6 +78,8 @@ public final class PlanHost {
         DirectClient relay=new DirectClient((net,w)->{
             int number=calls.incrementAndGet();
             JSONObject body=PlanStream.question("MODEL",w,multi,web);
+            check(w.display.cols==(Boolean.getBoolean("terminal.e5")?40:32));
+            check(body.getString("instructions").contains("1行"+w.display.cols+"桁、1画面4行"));
             int n=multi&&number==2?3:1;
             check(body.getJSONArray("input").length()==n);
             JSONArray turns=body.getJSONArray("input");
@@ -89,8 +95,9 @@ public final class PlanHost {
             if(mode.equals("MAX_QA"))return "ガパ。\r\nカンマ,アリ。\rオワリ";
             check(!body.getBoolean("store")&&body.getBoolean("stream"));
             if(web){check("auto".equals(body.getString("tool_choice")));return net.respond("dummy",body);}
-            if(mode.equals("SLOW"))check(port.waiting.await(6,TimeUnit.SECONDS));
+            if(mode.equals("SLOW")||mode.equals("SLOW_MIX"))check(port.waiting.await(6,TimeUnit.SECONDS));
             String text=number==2?"ガパ。":"ハルノ ハナハ サクラ デス。";
+            if(mode.equals("SLOW_MIX"))text="東京ハ -5℃。😺\r\nABC,ガパ";
             if(mode.equals("PAGES"))text=repeat("ア",Boolean.getBoolean("terminal.e5")?159:127)+"ガパ。";
             String response=delta("ハルノ")+(mode.equals("INCOMPLETE")?"":complete(text));
             boolean compact=mode.equals("NO_HEADER");

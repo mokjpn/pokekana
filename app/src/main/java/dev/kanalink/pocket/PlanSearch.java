@@ -1,7 +1,8 @@
 package dev.kanalink.pocket;
 
 import dev.kanalink.pocket.core.Source;
-import dev.kanalink.pocket.core.Kana;
+import dev.kanalink.pocket.core.PocketText;
+import java.text.Normalizer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.*;
@@ -10,7 +11,7 @@ import static dev.kanalink.pocket.Plan.*;
 /** Parse only hosted search completion plus annotated final assistant text.
  * Never execute tool calls or interpret links from generated text as commands. */
 final class PlanSearch {
-    private static final int MAX_TEXT=16384, MAX_PARTS=32, MAX_MARKS=32;
+    private static final int MAX_TEXT=PocketText.MAX_INPUT, MAX_PARTS=32, MAX_MARKS=32;
     private static final class Mark {
         final int start,end;
         final Source source;
@@ -153,6 +154,12 @@ final class PlanSearch {
         require(raw.indexOf('\u0001')<0&&raw.indexOf('\u0002')<0);
         return text;
     }
+    // No model-authored [n] or bare link may stand in for an authenticated annotation.
+    static void checkUnmarked(String visible)throws Fault {
+        String audit=Normalizer.normalize(visible,Normalizer.Form.NFKC).replace("**","").replace("\uFE0F","")
+                .replace('【','[').replace('】',']');
+        if(audit.matches("(?is).*(https?:|www\\.|\\[\\d+\\]).*"))throw new Fault("本文中の出典を確認できません。");
+    }
     String finish(JSONObject response)throws Exception{
         Set<Integer> finalItems=new HashSet<>();
         if(response!=null){
@@ -179,10 +186,26 @@ final class PlanSearch {
         if(!calls.isEmpty()&&refs.isEmpty())
             throw new Fault(sawCitation?"検索済みですが引用と最終回答を照合できません。自動再送はありません。":
                 "検索済みですが回答の引用元が 0 件です。出典未確認のため本文を表示しません。自動再送はありません。");
-        // Check once after joining parts and width normalization, before inserting real markers.
-        String visible=Kana.full(text.toString()).replace("**","").replace('【','[').replace('】',']');
-        if(visible.matches("(?is).*(https?:|www\\.|\\[\\d+\\]).*"))throw new Fault("本文中の出典を確認できません。");
-        String answer=PlanStream.readable(visible.replace('\u0001','[').replace('\u0002',']'));
+        // Check all parts, including any tail too long to store. Generate display numbers only
+        // after annotations and source URLs are validated. Do not transliterate through a link.
+        String visible=text.toString();
+        checkUnmarked(visible);
+        String full=visible.replace('\u0001','[').replace('\u0002',']');
+        Source.checked(refs,full);
+        String answer=PlanStream.readable(full);
+        if(!refs.isEmpty()&&answer.endsWith(PocketText.SHORTENED)){
+            // Only retain a complete, already cited prefix. Never transplant a reference
+            // from discarded text to an uncited sentence.
+            int end=0,kept=0;
+            for(int i=1;i<=refs.size();i++){
+                int at=answer.lastIndexOf("["+i+"]");
+                if(at<0)break;
+                end=Math.max(end,at+3);kept=i;
+            }
+            if(kept==0)throw new Fault("長文の表示範囲に引用元がありません。自動再送はありません。");
+            answer=PlanStream.readable(answer.substring(0,end)+PocketText.SHORTENED);
+            refs=refs.subList(0,kept);
+        }
         links=Source.checked(refs,answer);
         plain=calls.isEmpty()&&links.isEmpty();
         return answer;

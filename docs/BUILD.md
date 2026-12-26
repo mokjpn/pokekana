@@ -1,6 +1,6 @@
 # Android アプリのビルド
 
-[ポケかな](../README.md) のバージョン 0.4.3-rc3 を、macOS または Linux でビルドします。SDK 付属のコマンドを使う構成です。この版のソースを展開し、`app/` と `tools/` があるディレクトリで実行してください。
+[ポケかな](../README.md) のバージョン 0.4.3-rc4 を、macOS または Linux でビルドします。SDK 付属のコマンドを使う構成です。この版のソースを展開し、`app/` と `tools/` があるディレクトリで実行してください。
 
 ## 1. 必要なもの
 
@@ -26,9 +26,9 @@ python3 --version
 
 | 項目 | 値 |
 | --- | --- |
-| 出力 | `build/direct/pokekana-0.4.3-rc3.apk` |
+| 出力 | `build/direct/pokekana-0.4.3-rc4.apk` |
 | アプリ ID | `dev.kanalink.pocket.direct` |
-| バージョン | `0.4.3-rc3`（versionCode 11） |
+| バージョン | `0.4.3-rc4`（versionCode 12） |
 | API レベル | 最小 26、対象 35 |
 | 宣言する権限 | `android.permission.INTERNET`。USB は接続機器ごとに許可 |
 | 署名の確認 | `build/direct/verified.txt` |
@@ -36,12 +36,16 @@ python3 --version
 
 初回は **このビルド専用の署名鍵とパスワード** を `$HOME/.local/share/pokekana/signing/` に作ります。自分だけが読めるように保ち、ペアで安全にバックアップしてください。このフォルダーを Git、Issue、共有ストレージに載せないでください。これは APK に署名するための鍵です。OpenAI 用の鍵は作成しません。
 
+### 既存の鍵で別途署名する場合
+
+`./tools/direct-build.sh --unsigned` は鍵を作成・参照せず、整列済みの `build/direct/pokekana-0.4.3-rc4-aligned-unsigned.apk` を作って終了します。未署名のままではインストールできません。既存アプリを更新する場合は、そのアプリの署名者が同じ証明書を使用します。[配布前の照合とキット作成](PACKAGE.md) を参照してください。
+
 ## 3. 自分の Android へ入れる
 
 APK を自分のスマートフォンへ移して開き、Android の案内に従います。一時的に「この提供元を許可」を使ったら、導入後に戻してください。ADB を使う場合は、信頼できる PC に対象の端末だけをつないでから次を実行します。
 
 ```sh
-adb install -r build/direct/pokekana-0.4.3-rc3.apk
+adb install -r build/direct/pokekana-0.4.3-rc4.apk
 ```
 
 **すでに同じアプリ ID の別署名版があると、上書きできません。** 同じ鍵を使うか、既存のアプリを保ったまま別の端末で試してください。アンインストールやデータ消去をすると端末内の会話と認証情報を失います。USB デバッグは導入後にオフにできます。

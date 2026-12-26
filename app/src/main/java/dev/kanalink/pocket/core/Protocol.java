@@ -52,7 +52,7 @@ public final class Protocol {
                 // Explicit PB2 test mode lets a short echo and a long demo
                 // share a connection. Manual and relay text is never intercepted.
                 Book.Mode replyMode=fast && mode==Book.Mode.DEMO && !q.equals("TEST") ? Book.Mode.ECHO : mode;
-                t=book.submit(id,q,usb,replyMode,relay);
+                t=book.submit(id,q,usb,replyMode,relay,profile);
             } else if(f.op=='L' || f.op=='B'||f.op=='F') {
                 if(zero!=(f.op=='L')) return error(id,"01");
                 t=book.adjacent(usb,id,f.op=='F'?1:-1);

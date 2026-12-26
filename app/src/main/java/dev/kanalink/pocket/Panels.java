@@ -93,7 +93,8 @@ final class Panels {
 
     void profile() {
         LinearLayout content=form();
-        Spinner names=k.spinner("models",Profile.MODELS,a.profile.model);
+        if(a.needsModel)k.block(content,k.note("旧設定の機種は対象外です。接続する機種を選び［適用］してください。会話はそのまま残ります。"),4);
+        Spinner names=k.spinner("models",Profile.choices(),Profile.position(a.profile.model));
         k.block(content,names,0);
         TextView warning=k.text("",13,DANGER,false);k.block(content,warning,6);
         label(content,"画面の桁数と行数");
@@ -109,18 +110,17 @@ final class Panels {
         code.setOnItemSelectedListener(listen(()->mapping.setVisibility(code.getSelectedItemPosition()==2?View.VISIBLE:View.GONE)));
         k.block(content,k.note("桁数は 8～40、行数は 1～8。濁点は 1 桁。個別表は半角の「｡」から「ﾟ」まで順に 16 進で指定します。"),6);
         Runnable load=()->{
-            Profile p=a.profileFor(names.getSelectedItemPosition());
+            Profile p=a.profileFor(Profile.atPosition(names.getSelectedItemPosition()));
             cols.setText(String.valueOf(p.cols)); rows.setText(String.valueOf(p.rows));
             code.setSelection(p.roman?1:p.mapping.isEmpty()?0:2);
             mapping.setText(p.mapping); mapping.setVisibility(code.getSelectedItemPosition()==2?View.VISIBLE:View.GONE);
-            String note="画面と仮名表の設定です。実機での通信は未確認です。";
-            switch (p.name()) {
-                case "VX-4": note="VX4.BAS（実機未確認）用。32×4・カナ仮表。通信ボードの CASIO 側と本体側面の 30 ピンを確認してください。";break;
-                case "PB-1000": note="FA-7 と PB2.BAS で対話できます。32×4・カナ仮表で 4 行を一括受信します。";break;
-                case "AI-1000": note="標準 LISP の表示設定です。BASIC カードを使用する場合は一覧の末尾の［AI-1000＋OM-53B］を選んでください。";break;
-                case "AI-1000＋OM-53B": note="BASIC カードと FA-7 用。AI2.BAS を使い、32×4・カナ仮表に設定してください。標準 LISP は対象外です。";break;
-                case "PC-E500": note="E5.BAS 試作版。国内版 40×4・カナ仮表。15 ピン SIO 専用のレベル変換器が必要です。FA-7 や CE-124 は使えません。";break;
-                case "PC-E200": note="11 ピン SIO 対応品が必要です。CMT 互換の表記だけでは判断できません。";break;
+            String note;
+            switch (p.model) {
+                case Profile.VX4: note="VX4.BAS 用。32×4・カナ仮表。UUFT CMT の USB 側、CSO 表示と側面の 30 ピンを確認してください。";break;
+                case Profile.PB1000: note="FA-7 と PB2.BAS で対話できます。32×4・カナ仮表で 4 行を一括受信します。";break;
+                case Profile.OM53B: note="BASIC カードと FA-7 用。AI2.BAS を使い、32×4・カナ仮表に設定してください。標準 LISP は対象外です。";break;
+                case Profile.E500: note="E5.BAS 用。国内版 40×4・カナ仮表。UUFT CMT の USB 側、SHP 表示と 15 ピン SIO を確認してください。";break;
+                default: throw new IllegalArgumentException("機種を選択してください");
             }
             warning.setText(note);
         };
@@ -129,7 +129,7 @@ final class Panels {
         View.OnClickListener apply=v->{
             try {
                 int type=code.getSelectedItemPosition();
-                Profile p=new Profile(names.getSelectedItemPosition(),Integer.parseInt(cols.getText().toString()),
+                Profile p=new Profile(Profile.atPosition(names.getSelectedItemPosition()),Integer.parseInt(cols.getText().toString()),
                         Integer.parseInt(rows.getText().toString()),type==1,type==2?mapping.getText().toString().replaceAll("\\s",""):"");
                 if(type==2&&p.mapping.isEmpty()){mapping.setError("仮名表を指定してください");return;}
                 if(v==d.getButton(DialogInterface.BUTTON_NEUTRAL)){
@@ -144,6 +144,7 @@ final class Panels {
 
     void usb(){
         if(a.usb.busy()){a.usb.disconnect();return;}
+        if(a.needsModel){profile();return;}
         List<UsbLink.Item> items=a.usb.enumerate();
         LinearLayout content=form();
         k.block(content,k.note("1　機器を選択し、VID/PID と端子を照合します。許可だけでは通信を開始しません。"),0);
@@ -174,8 +175,8 @@ final class Panels {
         }
         Spinner delay=k.spinner("delay",waits,e500?1:pb?4:2);
         int[] delays={0,300,700,1500,Pump.AUTO};k.block(content,delay,0);
-        if(pb&&e500)k.block(content,k.note("E5.BAS 試作版　1200 bps・CRLF・300 ms。15 ピン用変換器を確認。FTDI では RTS を固定します。"),2);
-        else if(pb&&a.profile.model==Profile.VX4)k.block(content,k.note("VX4.BAS（実機未確認）　2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。"),2);
+        if(pb&&e500)k.block(content,k.note("E5.BAS　1200 bps・CRLF・300 ms。15 ピン用変換器を確認。FTDI では RTS を固定します。"),2);
+        else if(pb&&a.profile.model==Profile.VX4)k.block(content,k.note("VX4.BAS　2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。"),2);
         else if(pb)k.block(content,k.note(a.profile.model==Profile.OM53B ?
             "AI2.BAS　RUN は 2400 bps・CRLF・自動。9 でページ番号と USB / RAM を表示します。" :
             "PB2.BAS　RUN は 2400 bps、RUN 6 は 4800、RUN 7 は 9600。まずは 2400・CRLF・自動で試してください。"),2);
@@ -247,8 +248,7 @@ final class Panels {
         }
     }
     void copyQuestion(Book.Turn t) {
-        String text="ポケコンで読みます。カタカナ中心の短い日本語で、文節の間に空白を入れて答えてください。"
-                +"数字と英字は半角、句読点は「。」「、」。漢字、絵文字、Markdown は使わないでください。\n\n"+t.question;
+        String text=PlanStream.guide(a.profile)+"\n\n"+t.question;
         new AlertDialog.Builder(a).setTitle("指示文と質問")
                 .setMessage(text+"\n\nコピーすると、クリップボードからほかのアプリに渡せます。内容を確認してください。")
                 .setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,w)->{
@@ -276,8 +276,8 @@ final class Panels {
         } catch(IllegalArgumentException invalid) { a.notice(invalid.getMessage()); }
     }
     void help(){
-        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.3-rc3")
-                .setMessage("AI 接続 → Continue with ChatGPT → モデルと送信上限（最大 100 回）を確認して有効化。新規の質問が 15 分なければ受付を終了します。プラン利用枠やクレジットを使います。履歴・Web 検索は初期状態でオフです。検索の出典はスマホで番号をタップ。WAIT が出たら 5。アプリを離れると自動対話と USB を停止します。\n\n① 会話を選び、機種名を押して桁数・行数と文字表を設定します。\n\n② AI・手動対話では Q: が質問、A: が回答です。ポケコンで 3 は最新、4・6 で前後の対話、2・8 でページ移動。スマホでは［全文を見る］で元の文章を読めます。\n\n③ FA-7 で PB-1000 は PB2.BAS、AI-1000＋OM-53B は AI2.BAS。どちらも 32×4・カナ仮表、2400 bps・CRLF・自動で 4 行を一括受信します。\n\n④ PC-E500 は E5.BAS（試作）と専用 15 ピン SIO 変換器。40×4・カナ仮表、1200 bps・CRLF・300 ms から試します。\n\n⑤ VX-4 は側面 30 ピンの通信ボードと VX4.BAS（実機未確認）。32×4・カナ仮表、2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。\n\n共通キー　1 質問、3 最新、2 次頁、8 前頁、4 と 6 で履歴、5 再表示、7 再受信、9 ページ情報、0 終了。文字化けしたら 7。更新後は同じ会話で再接続し、RUN → 3 で旧ページを入れ替えてください。\n\n会話はアプリ内に保存され、ChatGPT の履歴とは同期しません。")
+        new AlertDialog.Builder(a).setTitle("ポケかな 接続  0.4.3-rc4")
+                .setMessage("AI 接続 → Continue with ChatGPT → モデルと送信上限（最大 100 回）を確認して有効化。新規の質問が 15 分なければ受付を終了します。プラン利用枠やクレジットを使います。履歴・Web 検索は初期状態でオフです。検索の出典はスマホで番号をタップ。WAIT が出たら 5。アプリを離れると自動対話と USB を停止します。\n\n① 会話を選び、機種名を押して桁数・行数と文字表を設定します。\n\n② AI・手動対話では Q: が質問、A: が回答です。ポケコンで 3 は最新、4・6 で前後の対話、2・8 でページ移動。スマホでは［全文を見る］で保存した文章を読めます。AI の回答のうち、表示できない文字は ? で示します。\n\n③ FA-7 で PB-1000 は PB2.BAS、AI-1000＋OM-53B は AI2.BAS。どちらも 32×4・カナ仮表、2400 bps・CRLF・自動で 4 行を一括受信します。\n\n④ PC-E500 は E5.BASと専用 15 ピン SIO 変換器。40×4・カナ仮表、1200 bps・CRLF・300 ms から試します。\n\n⑤ VX-4 は側面 30 ピンの通信ボードと VX4.BAS。32×4・カナ仮表、2400 bps・CRLF・自動。AI オフで RUN 2 → VX4 LINK OK の後に RUN。\n\n共通キー　1 質問、3 最新、2 次頁、8 前頁、4 と 6 で履歴、5 再表示、7 再受信、9 ページ情報、0 終了。文字化けしたら 7。更新後は同じ会話で再接続し、RUN → 3 で旧ページを入れ替えてください。\n\n会話はアプリ内に保存され、ChatGPT の履歴とは同期しません。")
                 .setNegativeButton("閉じる",null).setPositiveButton("ライセンス",(d,w)->{
                     String[] labels={"ポケかな (MIT)","USB ライブラリの表示","usb-serial-for-android (MIT)","HexDump (Apache-2.0)"};
                     String[] assets={"pokekana-MIT.txt","usb-serial-NOTICE.txt","usb-serial-MIT.txt","Apache-2.0.txt"};

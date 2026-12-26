@@ -28,6 +28,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     SharedPreferences prefs;
     Book book;
     Profile profile;
+    boolean needsModel;
     DirectClient relay;
     private PlanHub plan;
     private PlanPanel settings;
@@ -59,7 +60,11 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         shelf=((KanaApp)getApplication()).shelf;
         plan=((KanaApp)getApplication()).plan;
         settings=new PlanPanel(this,plan);
-        profile=profileFor(prefs.getInt("model",4));
+        // Do not reinterpret an old preference as a picker index or as another connector.
+        int id;
+        try {id=prefs.getInt("model",Profile.PB1000);} catch(ClassCastException bad){id=-1;}
+        needsModel=Profile.position(id)<0;
+        profile=needsModel?Profile.preset(Profile.PB1000):profileFor(id);
         usb=new UsbLink(this,this);panels=new Panels(this);
         build();
         if(state==null)receive(getIntent());else shared=state.getString("share");
@@ -180,15 +185,17 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         book=null;activate(next);
     }
     Profile profileFor(int index) {
+        if(Profile.position(index)<0)throw new IllegalArgumentException("機種の再選択が必要です");
         try {
             Profile d=Profile.preset(index);
             String k="machine."+index+".";
             return new Profile(index,prefs.getInt(k+"cols",d.cols),prefs.getInt(k+"rows",d.rows),
                     prefs.getBoolean(k+"roman",false),prefs.getString(k+"map",""));
-        } catch(RuntimeException invalid){return Profile.preset(Profile.CUSTOM);}
+        } catch(RuntimeException invalid){return Profile.preset(index);}
     }
     void use(Profile p) {
-        if(usb.busy())return;
+        if(usb.busy()||!p.hasTerminal())return;
+        needsModel=false;
         profile=p;places.clear();page=1;
         String k="machine."+p.model+".";
         prefs.edit().putInt("model",p.model).putInt(k+"cols",p.cols).putInt(k+"rows",p.rows)
@@ -362,7 +369,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
                 if(a.op!='A')throw new Book.Problem(a.body,"デモを保存できませんでした。会話の容量を確認してください");
                 return target.find(a.ticket);
             }
-            return target.submit(key,text,false,kind,gateway);
+            return target.submit(key,text,false,kind,gateway,display);
         },turn->{
             if(!isDemo&&kind!=Book.Mode.MANUAL&&draft.getText().toString().equals(text))draft.setText("");
             selected=target.size()-1;page=1;visibleCount=target.size();render();
@@ -479,7 +486,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
         demo.setText(answering?"質問を表示":"デモを試す");
         demo.setEnabled(ready&&answering||available&&relay==null&&!book.fault());
         send.setText(answering?"回答を確認":manual?"質問を確定":relay==null?"エコー送信":"AI に送信");
-        model.setText(profile.name()+"　"+profile.cols+"×"+profile.rows+"　"+profile.encoding()+(usb.busy()?"":"  ▾"));
+        model.setText(needsModel?"機種を選び直してください（仮表示 32×4） ▾":profile.name()+"　"+profile.cols+"×"+profile.rows+"　"+profile.encoding()+(usb.busy()?"":"  ▾"));
         inputState();
 
         if(book==null)return;
@@ -514,7 +521,11 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
                     (t.mode==Book.Mode.RELAY?(t.usb?"USB から質問を受付済み。":"質問を保存済み。")+"AI 回答を確認できません。自動再送なし":"回答を確認できません。自動再送なし"):
                     t.state==Book.State.PENDING?(t.mode==Book.Mode.MANUAL?"手動回答待ち":"応答待ち"):
                     p.questionOmitted?"表示上限のためポケコンには回答だけを表示します":
-                    p.replacements>0?"表示外 "+p.replacements+" 字を ? に置換":"";
+                    p.onPhone?"ポケコンで表せない回答です。［全文を見る］で確認できます":
+                    p.replacements>0?"表示外 "+p.replacements+" 字を ? に置換。［全文を見る］で確認できます":
+                    p.adapted?"ポケコン用に表記を調整。［全文を見る］で確認できます":"";
+            if(t.mode==Book.Mode.RELAY&&t.answer.endsWith(PocketText.SHORTENED))
+                status="長文のため末尾を省略"+(status.isEmpty()?"":" ・ "+status);
             showReview(t,kind,status);
         }
         position.setText(pages==0?"表示見本":page+" / "+pages);previous.setEnabled(page>1);next.setEnabled(page<pages);
@@ -522,7 +533,7 @@ public final class MainActivity extends Activity implements UsbLink.Ui {
     }
     private boolean usbTesting;
     void connect(UsbLink.Item item,int baud,boolean flow,Wire.End end,int delay,boolean demoMode){
-        if(!foreground||working||book.waiting()||usb.busy())return;
+        if(needsModel||!profile.hasTerminal()||!foreground||working||book.waiting()||usb.busy())return;
         if(relay!=null&&!relay.available()){notice("送信の上限または期限です。AI 終了後に接続を設定してください。");return;}
         Protocol host=new Protocol(profile,book,true,manual?Book.Mode.MANUAL:relay!=null?Book.Mode.RELAY:demoMode?Book.Mode.DEMO:Book.Mode.ECHO,relay,this::viewed);
         usbTesting=demoMode && relay==null && !manual;

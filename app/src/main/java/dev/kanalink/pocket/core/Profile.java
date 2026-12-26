@@ -7,6 +7,22 @@ public final class Profile {
     // These indices also key saved preferences. Keep 0..8 in the original order.
     public static final int VX4=0, PB1000=4, E500=6, CUSTOM=8, OM53B=9;
     public static final String[] MODELS = {"VX-4", "Z-1GR", "FX-890P", "Z-1", "PB-1000", "AI-1000", "PC-E500", "PC-E200", "カスタム", "AI-1000＋OM-53B"};
+    // Preference IDs are not Spinner positions. The legacy names above are retained for
+    // reading older data and protocol tests. Only these four are selectable in the app.
+    private static final int[] PICKER={VX4,PB1000,E500,OM53B};
+    public static String[] choices(){
+        String[] result=new String[PICKER.length];
+        for(int i=0;i<result.length;i++)result[i]=MODELS[PICKER[i]];
+        return result;
+    }
+    public static int position(int id){
+        for(int i=0;i<PICKER.length;i++)if(PICKER[i]==id)return i;
+        return -1;
+    }
+    public static int atPosition(int position){
+        if(position<0||position>=PICKER.length)throw new IllegalArgumentException("機種を選択してください");
+        return PICKER[position];
+    }
     private static final int[] WIDTHS = {32,32,32,32,32,32,40,24,24,32};
     public final int model, cols, rows;
     public final boolean roman;
@@ -38,7 +54,7 @@ public final class Profile {
         return new Profile(model, WIDTHS[model], 4, false, "");
     }
 
-    public boolean hasTerminal() { return model==VX4 || model==PB1000 || model==OM53B || model==E500; }
+    public boolean hasTerminal() { return position(model)>=0; }
     public String terminal() { return model==VX4 ? "VX4" : model==OM53B ? "AI2" : model==PB1000 ? "PB2" : model==E500 ? "E5" : "ポケコン"; }
     public boolean supportsK2() {
         return hasTerminal() && cols==WIDTHS[model] && rows==Fast.ROWS && !roman && mapping.isEmpty();
